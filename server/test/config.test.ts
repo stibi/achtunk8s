@@ -15,6 +15,7 @@ describe("loadConfig", () => {
       metrics: new Map(),
       notifications: { destinations: new Map(), formats: new Map(), routes: [] },
       authRequired: true,
+      handlerTokens: null,
     });
   });
 

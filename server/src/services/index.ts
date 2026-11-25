@@ -6,6 +6,7 @@ import {
   silenceAlertmanagerAlerts,
 } from "./alertmanager-silences.ts";
 import type { ChangeKind, Changes } from "./changes.ts";
+import { handoverServicesFor } from "./handover-services.ts";
 import { type AlertmanagerAlerts, getHome, listAlertmanagerAlerts } from "./home.ts";
 import {
   getOccurrence,
@@ -47,6 +48,11 @@ export function servicesFor(
   };
   return {
     changes,
+    // Handing alerts over to plugins (ADR 0022). Each publishes its own changes.
+    // A handler reads the alert as nobody: no one's reminders (ADR 0028).
+    handovers: handoverServicesFor(db, changes, now, (id) =>
+      getOccurrence(db, silences, metrics, null, id),
+    ),
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
       changing("occurrences", ingestNotification(db, notification, monitors.routes)),
     // Reads are as `viewer` sees them, changes record who made them (ADR 0028).
