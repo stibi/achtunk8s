@@ -521,6 +521,7 @@ docker run -p 8080:8080 \
 | `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
 | `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU and memory graphs in an alert about a pod. Holds credentials, so set it from a secret. |
 | `AUTH_REQUIRED` | Default `true`: the app's API needs a signed-in device. `false` only while moving an existing server to sign-in: devices that aren't signed in are served too. |
+| `HANDLER_TOKENS` | Optional JSON: handler id → token. The plugins that may take alerts handed over to them ([protocol](docs/handover-protocol.md)). Without it, any program that reaches the server may. Set it from a secret. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Defaults `0.0.0.0`, `8080`. |
 
 `/healthz` and `/readyz` are the liveness and readiness probes.

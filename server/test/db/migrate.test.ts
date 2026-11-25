@@ -31,10 +31,13 @@ describe("migrateDatabase", () => {
     );
     expect(tables.rows.map((row) => row.name)).toEqual([
       "actors",
+      "alert_handlers",
       "channels",
       "credentials",
       "deliveries",
       "events",
+      "handover_progress",
+      "handovers",
       "ignored_alert_names",
       "invites",
       "occurrences",

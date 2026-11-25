@@ -5,6 +5,7 @@ import type { IrmEndpoint } from "../src/clients/irm.ts";
 import { buildApp, type Services } from "../src/http/app.ts";
 import type { SignIn } from "../src/http/auth.ts";
 import type { EventStreamOptions } from "../src/http/events.ts";
+import type { HandlerApiOptions } from "../src/http/handler-api.ts";
 import { changesFeed } from "../src/services/changes.ts";
 import { type AlertmanagerAlertsOptions, alertmanagerAlertsFrom } from "../src/services/home.ts";
 import { type Identity, identityFor } from "../src/services/identity.ts";
@@ -37,6 +38,18 @@ export const unusedSignIn: SignIn = {
 /** For tests that never reach a service (health checks, the OpenAPI document). */
 export const unusedServices: Services = {
   changes: changesFeed(),
+  handovers: {
+    of: unused,
+    create: unused,
+    cancel: unused,
+    get: unused,
+    list: unused,
+    register: unused,
+    remove: unused,
+    claim: unused,
+    progress: unused,
+    answer: unused,
+  },
   ingest: unused,
   listChannels: unused,
   listChannelOccurrences: unused,
@@ -73,6 +86,8 @@ export interface TestAppOptions {
   readonly metricsOptions?: MetricsOptions;
   /** The change stream's timing and limit. */
   readonly events?: EventStreamOptions;
+  /** The handler API's tokens and claim waits; no tokens by default. */
+  readonly handlers?: HandlerApiOptions;
   /** The clock of the services themselves, e.g. the home view's last 24 hours. */
   readonly now?: () => Date;
   /**
@@ -85,7 +100,7 @@ export interface TestAppOptions {
 /** The real app on a fresh test database. */
 export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
   app: FastifyInstance;
-  services: Services;
+  services: ReturnType<typeof servicesFor>;
   /** Signs people in: `signIn(app, identity)` in test/sign-in.ts. */
   identity: Identity;
   reconciler: Reconciler;
@@ -124,6 +139,7 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
     services,
     checkReady: async () => {},
     ...(options.events === undefined ? {} : { events: options.events }),
+    ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
   });
   onTestFinished(() => app.close());
   return {
