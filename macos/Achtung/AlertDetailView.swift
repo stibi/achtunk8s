@@ -55,7 +55,14 @@ struct AlertDetailView: View {
     private var details: some View {
         AlertDetails(
             occurrence: occurrence, silence: silence, events: detail?.events,
-            hasCopyShortcut: true, graphs: alertGraphs)
+            hasCopyShortcut: true, graphs: alertGraphs, handovers: handovers)
+    }
+
+    /// What plugins offer for this alert and what came of it (ADR 0022), once the detail
+    /// has loaded.
+    private var handovers: HandoverSection? {
+        guard let detail, detail.occurrence.id == occurrence.id else { return nil }
+        return HandoverSection(occurrence: occurrence, detail: detail)
     }
 
     /// Shown once the detail says the server has graphs for this alert: an alert without a
@@ -92,6 +99,9 @@ struct AlertDetails<History: View>: View {
     /// The graphs of the alert's pod, under the summary and actions; only the detail pane
     /// has them (ADR 0026).
     var graphs: AlertGraphs?
+    /// The actions plugins offer and the handovers, under the buttons; only the detail pane
+    /// has them (ADR 0022).
+    var handovers: HandoverSection?
     @ViewBuilder var history: () -> History
 
     private var alert: IncomingAlert { occurrence.alert }
@@ -119,6 +129,7 @@ struct AlertDetails<History: View>: View {
                     }
                 }
             }
+            handovers
             graphs
             history()
             AnnotationsSection(alert: alert)
@@ -138,11 +149,13 @@ struct AlertDetails<History: View>: View {
 extension AlertDetails where History == EmptyView {
     init(
         occurrence: Occurrence, silence: SilenceActions, events: [OccurrenceEvent]? = nil,
-        hasCopyShortcut: Bool = false, collapse: (() -> Void)? = nil, graphs: AlertGraphs? = nil
+        hasCopyShortcut: Bool = false, collapse: (() -> Void)? = nil, graphs: AlertGraphs? = nil,
+        handovers: HandoverSection? = nil
     ) {
         self.init(
             occurrence: occurrence, silence: silence, events: events,
-            hasCopyShortcut: hasCopyShortcut, collapse: collapse, graphs: graphs
+            hasCopyShortcut: hasCopyShortcut, collapse: collapse, graphs: graphs,
+            handovers: handovers
         ) {
             EmptyView()
         }
