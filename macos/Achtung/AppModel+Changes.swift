@@ -13,6 +13,15 @@ extension AppModel {
         }
         changeStream = stream
         stream.start()
+        // A handover this Mac asked for ended (ADR 0022): tell this Mac, and no other.
+        inbox.handoverWatch.onEnded = { [weak self, weak inbox] handover, alertTitle in
+            guard let self, let inbox, inbox === self.inbox else { return }
+            let defaults = UserDefaults.standard
+            guard defaults.object(forKey: NotificationSetting.enabledKey) as? Bool ?? true,
+                defaults.object(forKey: NotificationSetting.handoversKey) as? Bool ?? true
+            else { return }
+            notifier.post(ended: handover, alertTitle: alertTitle, server: inbox.baseURL)
+        }
     }
 
     /// Occurrences and silences: the inbox, which posts notifications as a poll does. Any
@@ -20,11 +29,15 @@ extension AppModel {
     /// settings also re-read the ignored alert names, as a save would.
     private func reread(_ changes: Set<ServerChange>, in inbox: InboxModel) {
         let server = ["baseURL": inbox.baseURL]
+        // Handovers concern only the open alert and this Mac's own (ADR 0022).
+        if changes.contains(.handovers) {
+            Task { await inbox.handoversChanged() }
+        }
         // One notification: Home and a detail reload on either, so both would read twice.
         if changes.contains(.settings) {
             NotificationCenter.default.post(
                 name: .ignoredAlertNamesChanged, object: nil, userInfo: server)
-        } else {
+        } else if changes != [.handovers] {
             NotificationCenter.default.post(name: .alertsChanged, object: nil, userInfo: server)
         }
         if changes.contains(.occurrences) || changes.contains(.silences) {
@@ -46,6 +59,10 @@ extension AppModel {
             // Unreachable when it connected, or upgraded to sign-in since (the rollout):
             // ask again while the answer can still change.
             await checkAccount(of: inbox)
+        }
+        // Without the stream, or for what it missed: handovers still moving are read too.
+        if inbox.followsHandovers {
+            await inbox.handoversChanged()
         }
     }
 
