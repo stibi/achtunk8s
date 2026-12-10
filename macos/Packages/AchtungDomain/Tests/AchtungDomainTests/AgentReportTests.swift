@@ -173,3 +173,23 @@ private let expectedReport = """
                 + "Alertmanager: Achtung resolved it itself, Alertmanager never sent the "
                 + "resolve)\n"))
 }
+
+@Test func theHistorySaysWhoDidIt() {
+    let ada = Person(name: "Ada Example")
+    let events = [
+        OccurrenceEvent(id: 1, kind: .fired, recordedAt: start),
+        OccurrenceEvent(
+            id: 2, kind: .silenced, recordedAt: start.addingTimeInterval(60),
+            silencedUntil: start.addingTimeInterval(3660), actor: ada),
+        OccurrenceEvent(
+            id: 3, kind: .reminded, recordedAt: start.addingTimeInterval(120), actor: ada),
+    ]
+
+    let report = AgentReport.markdown(for: occurrence(alert()), events: events, now: start)
+
+    #expect(
+        report.contains(
+            "- 2026-10-26T07:33:20Z fired\n- 2026-10-26T07:34:20Z silenced until "
+                + "2026-10-26T08:34:20Z by Ada Example\n- 2026-10-26T07:35:20Z reminded for "
+                + "Ada Example\n"))
+}

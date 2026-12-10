@@ -1,7 +1,7 @@
 import Foundation
 
 /// The alert names Home leaves out of each Alertmanager's counts, its alert list and its
-/// delivery check: one list on the server, shared by every user (ADR 0002). Channels and
+/// delivery check: one list on the server, shared by everyone (ADR 0011). Channels and
 /// Live show these alerts as usual. Matched exactly against the alertname label.
 /// The server checks the limits (200 names of up to 200 characters) and says what's wrong.
 public enum IgnoredAlertNames {

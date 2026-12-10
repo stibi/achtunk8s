@@ -13,23 +13,31 @@ public struct AchtungServer: Sendable {
     /// Internal for the extensions in this package (`AchtungServer+Silences.swift`).
     let client: Client
 
-    public init(baseURL: URL) {
+    /// `token` gives the device token to send (ADR 0028), read for each request, so signing
+    /// in or out takes effect at once; nil sends none.
+    public init(baseURL: URL, token: @escaping @Sendable () -> String? = { nil }) {
         // An inbox must never show a cached answer: every request goes to the server.
         let configuration = URLSessionConfiguration.default
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration)
         self.init(
-            baseURL: baseURL, transport: URLSessionTransport(configuration: .init(session: session))
+            baseURL: baseURL,
+            transport: URLSessionTransport(configuration: .init(session: session)),
+            token: token
         )
     }
 
-    init(baseURL: URL, transport: any ClientTransport) {
+    init(
+        baseURL: URL, transport: any ClientTransport,
+        token: @escaping @Sendable () -> String? = { nil }
+    ) {
         client = Client(
             serverURL: baseURL,
             // The server writes dates with milliseconds (JavaScript's toISOString).
             configuration: Configuration(dateTranscoder: .iso8601WithFractionalSeconds),
-            transport: transport)
+            transport: transport,
+            middlewares: [SignInMiddleware(token: token)])
     }
 
     /// All channels, by name, with what is firing in each.
@@ -236,6 +244,8 @@ public struct AchtungServer: Sendable {
             return try await request()
         } catch let error as ServerError {
             throw error
+        } catch let error as ClientError where error.underlyingError is SignedOut {
+            throw .signedOut((error.underlyingError as? SignedOut)?.message ?? "")
         } catch let error as ClientError where error.underlyingError is DecodingError {
             throw .invalidResponse(String(describing: error.underlyingError))
         } catch let error as ClientError {

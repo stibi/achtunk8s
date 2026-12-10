@@ -36,6 +36,9 @@ struct SettingsView: View {
             Tab("General", systemImage: "gearshape") {
                 general
             }
+            Tab("Account", systemImage: "person.crop.circle") {
+                AccountSettings(app: app)
+            }
             Tab("Notifications", systemImage: "bell.badge") {
                 NotificationSettings(app: app)
             }

@@ -23,6 +23,7 @@ struct StubTransport: ClientTransport {
             await log.append(String(bytes: data, encoding: .utf8) ?? "")
         }
         await log?.append(path: request.path ?? "")
+        await log?.append(authorization: request.headerFields[.authorization])
         // A route without a query matches the path with any query, e.g. a search's.
         let path = request.path ?? ""
         let withoutQuery = String(path.prefix { $0 != "?" })
@@ -45,6 +46,8 @@ struct StubTransport: ClientTransport {
 actor RequestLog {
     private(set) var bodies: [String] = []
     private(set) var paths: [String] = []
+    /// Each request's Authorization header, nil where none was sent.
+    private(set) var authorizations: [String?] = []
 
     func append(_ body: String) {
         bodies.append(body)
@@ -52,5 +55,9 @@ actor RequestLog {
 
     func append(path: String) {
         paths.append(path)
+    }
+
+    func append(authorization: String?) {
+        authorizations.append(authorization)
     }
 }

@@ -1,15 +1,16 @@
 import type { Database } from "../db/client.ts";
+import { listEvents } from "../db/events.ts";
 import {
   findChannelId,
   findInstancesWithChannel,
   findOccurrence,
-  listChannelOverviews,
-  listEvents,
   listOccurrences,
   listOtherOccurrences,
 } from "../db/queries.ts";
+import { listChannelOverviews } from "../db/viewer.ts";
 import type { AlertState } from "../domain/alert.ts";
 import { type ChannelAddress, resolveChannel } from "../domain/channel.ts";
+import type { Viewer } from "../domain/identity.ts";
 import type { MetricPanelId } from "../domain/metrics.ts";
 import type { OccurrenceEvent } from "../domain/occurrence.ts";
 import type { OccurrenceSearch } from "../domain/search.ts";
@@ -62,13 +63,19 @@ export interface OccurrenceDetail {
 
 const otherOccurrencesShown = 20;
 
-export function listChannels(db: Database): Promise<ChannelOverview[]> {
-  return listChannelOverviews(db);
+// Reads are as the viewer sees them: their reminders, and the occurrences their reminders
+// lifted (ADR 0028).
+
+export function listChannels(db: Database, viewer: Viewer): Promise<ChannelOverview[]> {
+  return listChannelOverviews(db, viewerIdOf(viewer));
 }
+
+const viewerIdOf = (viewer: Viewer) => viewer?.actor.id ?? null;
 
 export async function listChannelOccurrences(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   address: ChannelAddress,
   filter: OccurrenceFilter,
 ): Promise<ChannelOccurrencePage> {
@@ -78,26 +85,33 @@ export async function listChannelOccurrences(
   if (channelId === null) {
     return { found: false };
   }
-  return { found: true, ...(await pageOf(db, silences, channelId, filter)) };
+  return { found: true, ...(await pageOf(db, silences, viewer, channelId, filter)) };
 }
 
 /** Every channel's occurrences in one list, in the same order as a channel's. */
 export function listAllOccurrences(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   filter: OccurrenceFilter,
 ): Promise<OccurrencePage> {
-  return pageOf(db, silences, null, filter);
+  return pageOf(db, silences, viewer, null, filter);
 }
 
 async function pageOf(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   channelId: number | null,
   filter: OccurrenceFilter,
 ): Promise<OccurrencePage> {
   // One extra row tells whether another page follows, without a count query.
-  const rows = await listOccurrences(db, channelId, { ...filter, limit: filter.limit + 1 });
+  const rows = await listOccurrences(
+    db,
+    channelId,
+    { ...filter, limit: filter.limit + 1 },
+    viewerIdOf(viewer),
+  );
   const page = rows.slice(0, filter.limit);
   const last = page.at(-1);
   const next =
@@ -111,15 +125,16 @@ export async function getOccurrence(
   db: Database,
   silences: Silences,
   metrics: Pick<Metrics, "panelsOf">,
+  viewer: Viewer,
   id: number,
 ): Promise<OccurrenceDetail | null> {
-  const occurrence = await findOccurrence(db, id);
+  const occurrence = await findOccurrence(db, id, viewerIdOf(viewer));
   if (occurrence === null) {
     return null;
   }
   const [events, otherOccurrences] = await Promise.all([
     listEvents(db, id),
-    listOtherOccurrences(db, occurrence, otherOccurrencesShown),
+    listOtherOccurrences(db, occurrence, otherOccurrencesShown, viewerIdOf(viewer)),
   ]);
   const [shown, ...others] = await silences.annotate([occurrence, ...otherOccurrences]);
   return shown === undefined

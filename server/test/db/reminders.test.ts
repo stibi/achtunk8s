@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findOccurrence, listEvents, listFiringOccurrences } from "../../src/db/queries.ts";
+import { listEvents } from "../../src/db/events.ts";
+import { findOccurrence, listFiringOccurrences } from "../../src/db/queries.ts";
 import { remindOneDue, setReminder } from "../../src/db/reminders.ts";
 import { parseChannelSlug, parseInstanceName } from "../../src/domain/channel.ts";
 import { ingestNotification } from "../../src/services/ingest.ts";
@@ -23,7 +24,7 @@ async function crashLoopWithReminder() {
       receivedAt: new Date(at),
     });
   await deliver(crashLoop, "2026-10-13T09:00:00Z");
-  const [occurrence] = await listFiringOccurrences(db);
+  const [occurrence] = await listFiringOccurrences(db, null);
   if (occurrence === undefined) {
     throw new Error("crashLoop isn't firing");
   }
@@ -33,6 +34,7 @@ async function crashLoopWithReminder() {
       occurrence.id,
       new Date("2026-10-13T10:00:00Z"),
       new Date("2026-10-13T09:00:00Z"),
+      null,
     ),
   );
   return { connection, db, occurrence, deliver };
@@ -46,7 +48,7 @@ describe("remindOneDue", () => {
 
     await remindOneDue(db, new Date("2026-10-13T10:00:00Z"));
 
-    const found = await findOccurrence(db, occurrence.id);
+    const found = await findOccurrence(db, occurrence.id, null);
     expect(found).toMatchObject({
       status: "resolved",
       lastEventKind: "reminded",

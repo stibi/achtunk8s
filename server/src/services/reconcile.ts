@@ -67,7 +67,11 @@ export function reconcilerFor(
 
   return {
     run: async () => {
-      const [readings, firing] = await Promise.all([alerts.readAll(), listFiringOccurrences(db)]);
+      // As everyone sees them: the reconciler compares notifications, not anyone's view.
+      const [readings, firing] = await Promise.all([
+        alerts.readAll(),
+        listFiringOccurrences(db, null),
+      ]);
       const resolved: number[] = [];
       for (const { instance, reading } of readings) {
         // An empty list is no proof either: every Alertmanager has its Watchdog firing,

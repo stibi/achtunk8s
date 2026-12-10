@@ -6,7 +6,9 @@ import {
   listSilences,
 } from "../clients/alertmanager.ts";
 import type { Database } from "../db/client.ts";
+import { recordSilenceEvents } from "../db/occurrences.ts";
 import { findOccurrence } from "../db/queries.ts";
+import { silenceAuthor, type Viewer } from "../domain/identity.ts";
 import type { Occurrence } from "../domain/occurrence.ts";
 import {
   isActive,
@@ -30,7 +32,7 @@ export interface Silences {
    * from now; returns the end. An exact silence it already has is changed to end then,
    * longer or shorter, rather than another one added (ADR 0015).
    */
-  create(occurrence: Occurrence, durationSeconds: number): Promise<Date>;
+  create(occurrence: Occurrence, durationSeconds: number, createdBy: string): Promise<Date>;
   /**
    * The same for several alerts of one instance at once, each with its own exact silence,
    * reading the instance's silences once; returns the end (ADR 0016).
@@ -54,8 +56,12 @@ export interface Silences {
 
 export type InstanceSilence = Silence & { readonly instance: string };
 
-/** An alert to silence exactly: its labels, and what the silence's comment says. */
+/**
+ * An alert to silence exactly: its labels, what the silence's comment says, and who it
+ * says created it (`silenceAuthor`, ADR 0028).
+ */
 interface SilenceTarget {
+  readonly createdBy: string;
   readonly labels: Readonly<Record<string, string>>;
   readonly comment: string;
 }
@@ -120,8 +126,8 @@ export function silencesFrom(
 
     annotate: (occurrences) => annotate(occurrences, silencesOf, now),
 
-    create: (occurrence, durationSeconds) =>
-      createEach(occurrence.instance, [targetOf(occurrence)], durationSeconds),
+    create: (occurrence, durationSeconds, createdBy) =>
+      createEach(occurrence.instance, [targetOf(occurrence, createdBy)], durationSeconds),
 
     createEach,
 
@@ -159,7 +165,8 @@ async function annotate(
   }));
 }
 
-const targetOf = (occurrence: Occurrence): SilenceTarget => ({
+const targetOf = (occurrence: Occurrence, createdBy: string): SilenceTarget => ({
+  createdBy,
   labels: occurrence.labels,
   comment: `Silenced from Achtung: ${occurrence.instance} #${occurrence.channel}, ${occurrence.title}`,
 });
@@ -186,7 +193,7 @@ async function currentSilences(endpoint: AlertmanagerEndpoint, now: Date): Promi
 async function setExactSilence(
   endpoint: AlertmanagerEndpoint,
   current: readonly Silence[],
-  { labels, comment }: SilenceTarget,
+  { labels, comment, createdBy }: SilenceTarget,
   { startsAt, endsAt }: { readonly startsAt: Date; readonly endsAt: Date },
 ): Promise<void> {
   // The latest-ending exact silence is changed; any others would outlast a shorter end.
@@ -201,8 +208,7 @@ async function setExactSilence(
     matchers: started ? kept.matchers : matchersFor(labels),
     startsAt: started ? kept.startsAt : startsAt,
     endsAt,
-    // There are no users to name (ADR 0002).
-    createdBy: "Achtung",
+    createdBy,
     comment,
   });
   for (const silence of extra) {
@@ -236,11 +242,20 @@ export type SilenceResult =
 export function silenceOccurrence(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   id: number,
   durationSeconds: number,
+  now: Date,
 ): Promise<SilenceResult> {
-  return changeSilence(db, silences, id, async (occurrence) => {
-    const endsAt = await silences.create(occurrence, durationSeconds);
+  return changeSilence(db, silences, viewer, id, async (occurrence) => {
+    const endsAt = await silences.create(occurrence, durationSeconds, silenceAuthor(viewer));
+    await recordSilenceEvents(
+      db,
+      [occurrence.id],
+      { kind: "silenced", silencedUntil: endsAt },
+      viewer?.actor.id ?? null,
+      now,
+    );
     const [annotated] = await silences.annotate([occurrence]);
     // A re-read that failed must not hide the silence that was just created.
     const known = annotated?.silencedUntil ?? null;
@@ -262,9 +277,11 @@ export function silenceOccurrence(
 export function unsilenceOccurrence(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   id: number,
+  now: Date,
 ): Promise<SilenceResult> {
-  return changeSilence(db, silences, id, async (occurrence) => {
+  return changeSilence(db, silences, viewer, id, async (occurrence) => {
     // From the read that decided what to end, not a re-read that could fail and hide one.
     const { ended, silencedUntil } = await silences.end(occurrence);
     if (ended === 0 && silencedUntil !== null) {
@@ -273,6 +290,15 @@ export function unsilenceOccurrence(
         reason: "A silence that also mutes other alerts covers this one; end it in Alertmanager",
       };
     }
+    if (ended > 0) {
+      await recordSilenceEvents(
+        db,
+        [occurrence.id],
+        { kind: "silence_ended" },
+        viewer?.actor.id ?? null,
+        now,
+      );
+    }
     return { kind: "silenced", occurrence: { ...occurrence, silencedUntil } };
   });
 }
@@ -280,10 +306,12 @@ export function unsilenceOccurrence(
 async function changeSilence(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   id: number,
   change: (occurrence: Occurrence) => Promise<SilenceResult>,
 ): Promise<SilenceResult> {
-  const occurrence = await findOccurrence(db, id);
+  // As the viewer sees it, as it goes back in the answer.
+  const occurrence = await findOccurrence(db, id, viewer?.actor.id ?? null);
   if (occurrence === null) {
     return { kind: "not-found" };
   }

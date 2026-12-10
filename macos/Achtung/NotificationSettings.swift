@@ -1,6 +1,34 @@
+import AchtungDomain
 import AppKit
 import SwiftUI
 @preconcurrency import UserNotifications
+
+/// The app's settings for macOS notifications (ADR 0013), kept on this Mac.
+enum NotificationSetting {
+    static let enabledKey = "notificationsEnabled"
+    static let criticalKey = "notifyCritical"
+    static let warningKey = "notifyWarning"
+    /// Paused until this time (seconds since the reference date); 0 when not paused.
+    static let pausedUntilKey = "notificationsPausedUntil"
+
+    static func severities(in defaults: UserDefaults) -> Set<Severity> {
+        var severities: Set<Severity> = []
+        if defaults.object(forKey: criticalKey) as? Bool ?? true {
+            severities.insert(.critical)
+        }
+        if defaults.bool(forKey: warningKey) {
+            severities.insert(.warning)
+        }
+        return severities
+    }
+
+    static func isOn(in defaults: UserDefaults, at now: Date) -> Bool {
+        let enabled = defaults.object(forKey: enabledKey) as? Bool ?? true
+        let pausedUntil = Date(
+            timeIntervalSinceReferenceDate: defaults.double(forKey: pausedUntilKey))
+        return enabled && pausedUntil <= now
+    }
+}
 
 /// Settings' Notifications tab: whether Achtung posts macOS notifications, for which
 /// severities, and whether macOS lets it.

@@ -13,6 +13,9 @@ public enum ChangeStreamUpdate: Sendable, Equatable {
     /// that stays down doesn't fill a log. A stream that said `ready` and then ended, as
     /// behind a gateway that cuts long requests, didn't fail: it has none.
     case down(retryingIn: Duration, failure: String?)
+    /// The server refused this device (401, ADR 0028). The stream stops; follow it again
+    /// once signed in.
+    case signedOut
 }
 
 /// One message of the server's change stream.
@@ -26,7 +29,8 @@ enum ChangeStreamMessage: Sendable, Equatable {
 extension AchtungServer {
     /// Keeps the change stream open until the task is cancelled, and tells `update` what it
     /// says. It reconnects after the server's retry, backing off while connecting fails
-    /// (`ChangeStreamSchedule`). Cancelled, it ends without another update. It runs on the
+    /// (`ChangeStreamSchedule`). Cancelled, it ends without another update; refused (401),
+    /// it ends after `.signedOut`. It runs on the
     /// caller's actor, so `update` does too.
     nonisolated(nonsending) public func followChanges(
         sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -50,6 +54,9 @@ extension AchtungServer {
                         update(.changed(change))
                     }
                 }
+            } catch ServerError.signedOut {
+                update(.signedOut)
+                return
             } catch {
                 failure = String(describing: error)
             }

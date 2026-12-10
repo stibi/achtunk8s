@@ -5,6 +5,7 @@ import { buildApp } from "./http/app.ts";
 import { changesFeed } from "./services/changes.ts";
 import { deliveriesFrom } from "./services/deliveries.ts";
 import { alertmanagerAlertsFrom } from "./services/home.ts";
+import { identityFor } from "./services/identity.ts";
 import { servicesFor } from "./services/index.ts";
 import { irmHeartbeatsFrom } from "./services/irm-heartbeats.ts";
 import { metricsFrom } from "./services/metrics.ts";
@@ -45,10 +46,12 @@ const metrics = metricsFrom(config.metrics, {
 const changes = changesFeed();
 const { routes, destinations, formats } = config.notifications;
 const services = servicesFor(db, { silences, alerts, heartbeats, changes, metrics, routes });
+const identity = identityFor(db);
 const app = buildApp({
   logLevel: config.logLevel,
   sources: [alertmanagerSource],
   services,
+  signIn: { identity, required: config.authRequired },
   checkReady: () => ping(pool),
 });
 
@@ -150,6 +153,15 @@ process.once("SIGINT", (signal) => void shutdown(signal));
 
 await migrateDatabase(pool);
 app.log.info("database migrated");
+if (!config.authRequired) {
+  app.log.warn(
+    "AUTH_REQUIRED=false: anyone who reaches the server can read and act without signing in. Only for moving to sign-in (ADR 0028)",
+  );
+} else if (!(await identity.hasPeople())) {
+  app.log.warn(
+    "Nobody can sign in yet. Make the first invite code in the server's container: node src/admin.ts invite",
+  );
+}
 await app.listen({ host: config.host, port: config.port });
 reconciling.start(reconcileEveryMs);
 // At once: what came due while the server was down resurfaces now.

@@ -172,7 +172,8 @@ async function messageFor(
   formats: Settings["formats"],
   delivery: ClaimedDelivery,
 ): Promise<unknown> {
-  const occurrence = await findOccurrence(db, delivery.occurrenceId);
+  // As nobody: a chat sees the shared state, not anyone's reminders (ADR 0028).
+  const occurrence = await findOccurrence(db, delivery.occurrenceId, null);
   if (occurrence === null) {
     throw new Error(`Delivery ${delivery.id} has no occurrence ${delivery.occurrenceId}`);
   }

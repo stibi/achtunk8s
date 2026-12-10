@@ -8,6 +8,8 @@ extension AppModel {
         let stream = ChangeStream(server: inbox.server) { [weak self, weak inbox] changes in
             guard let self, let inbox, inbox === self.inbox else { return }
             reread(changes, in: inbox)
+        } signedOut: { [weak self, weak inbox] in
+            if let inbox { self?.refused(inbox) }
         }
         changeStream = stream
         stream.start()
@@ -38,11 +40,19 @@ extension AppModel {
         await refreshIgnoredNames()
         let scope = inbox.activeScope
         await inbox.refresh(scope, visiting: NSApp.isActive && scope != nil)
+        if case .signedOut = inbox.problem {
+            refused(inbox)
+        } else if inbox.problem == nil, signIn == .unknown || signIn == .notOffered {
+            // Unreachable when it connected, or upgraded to sign-in since (the rollout):
+            // ask again while the answer can still change.
+            await checkAccount(of: inbox)
+        }
     }
 
     /// One refresh at a time, for the stream and the poll: one asked for during another
     /// runs once it's done.
     func requestRefresh(of inbox: InboxModel) {
+        guard !signIn.needsSignIn else { return }
         guard refreshing == nil else {
             refreshAgain = true
             return

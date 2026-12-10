@@ -15,7 +15,7 @@ Alertmanager ──POST /ingest/alertmanager/{instance}/{channel}──▶ http 
                                                         ▼
                                                        db (Postgres)
                                                         │
-macOS client ◀──── REST API + Server-Sent Events ───── http
+macOS client ◀──── REST API + Server-Sent Events ───── http   (Authorization: Bearer <device token>)
 
 services ──▶ clients ──GET silences, GET alerts (each ≤ 1 per 30 s per instance, fresh for a change)──▶ Alertmanager API
                      ──POST/DELETE silence (the silence button)───────────────────▶
@@ -34,7 +34,7 @@ layers above it.
 
 | Layer | Path | May import | Responsibility |
 |---|---|---|---|
-| Composition root | `main.ts` | everything | Read config, build dependencies, start the HTTP server, shut down on SIGTERM. Nothing imports it. |
+| Composition root | `main.ts`, `admin.ts` | everything | `main.ts`: read config, build dependencies, start the HTTP server, shut down on SIGTERM. `admin.ts`: the command line for sign-in (invite, list, revoke). Nothing imports them. |
 | HTTP | `http/` | services, sources (index only), domain, config types | Fastify app, routes, request/response schemas. Thin: parse the request, call a service, map the result to a response. Never touches `db/`; `main.ts` passes services in. |
 | Services | `services/` | db, clients, sources (index only), domain | Use cases such as ingest, silence, list. Owns transactions. |
 | Clients | `clients/` | domain, zod | Calls to other systems' APIs, e.g. Alertmanager's silences and alerts, Grafana IRM's alert groups, a Prometheus-compatible range query. Maps their answers to domain types. |
@@ -51,7 +51,7 @@ Enforced by `dependency-cruiser` (`server/.dependency-cruiser.cjs`):
 - Sources may use only the domain and zod.
 - Adapters never import each other.
 - Code outside an adapter imports it only through its `index.ts`.
-- `config.ts` is a leaf, and nothing imports `main.ts`.
+- `config.ts` is a leaf, and nothing imports `main.ts` or `admin.ts`.
 - No cycles and no orphan modules.
 - `src/` does not import dev dependencies.
 
@@ -104,8 +104,12 @@ The identity below is a contract that features build on
   reopens it like any resolved occurrence.
 - Another has no notification behind it either: a reminder someone set on the occurrence
   coming due records a `reminded` event, which resurfaces it like a resend, whatever its
-  state ([ADR 0025](adr/0025-remind-me.md)). Setting and cancelling a reminder are events
-  too (`reminder_set`, `reminder_cancelled`), but they don't move `lastEventAt`.
+  state ([ADR 0025](adr/0025-remind-me.md)), for the reminder's owner only
+  ([ADR 0028](adr/0028-users-and-sign-in.md), below). Setting and cancelling a reminder
+  are events too (`reminder_set`, `reminder_cancelled`), and so are silencing and ending
+  an alert's own silence through Achtung (`silenced`, `silence_ended`); none of them moves
+  `lastEventAt`. Each records who did it (`events.actor_id`); notifications and Achtung's
+  own events have no actor.
 
 ## Ingest and storage
 
@@ -127,9 +131,11 @@ The identity below is a contract that features build on
 - Tables (`src/db/schema.ts`): `channels` (with the `receiver` that last delivered to
   it, written only when it changes, so ingest doesn't lock the row), `occurrences` (one
   row per occurrence, with the latest fields reported for it), `events` (append-only
-  history), `ignored_alert_names` (a setting, ADR 0011), `reminders` (the reminder
-  pending on an occurrence, at most one, ADR 0025) and `deliveries` (chat notifications
-  to post and what became of them, ADR 0030, below). Raw payloads
+  history, with who did it), `ignored_alert_names` (a setting, ADR 0011), `reminders` (the
+  reminders pending on an occurrence, one per person and at most one everyone's, ADR 0025,
+  ADR 0028), `deliveries` (chat notifications to post and what became of them, ADR 0030,
+  below), and for sign-in `actors` (people), `credentials` (each device's token hash,
+  name, last use and revocation) and `invites` (one-time codes, hashed). Raw payloads
   are not stored. `events.id` is not a safe stream cursor: ids are assigned at insert,
   so a lower id can commit after a higher one. The change stream needs none: it replays
   nothing, and a client re-reads everything when it connects (ADR 0019).
@@ -174,8 +180,37 @@ The identity below is a contract that features build on
 
 ## Client API
 
+- Sign-in ([ADR 0028](adr/0028-users-and-sign-in.md), `src/http/auth.ts`,
+  `services/identity.ts`, `db/identity.ts`). Every `/api/` route but `POST /api/enrol`
+  needs `Authorization: Bearer achtung_…`: one Fastify hook (`requireSignIn`) looks the
+  token up by its SHA-256 in `credentials`, sets `request.viewer` (the person and the
+  device), and answers 401 with `WWW-Authenticate: Bearer` when the token is unknown or
+  revoked, and, with `AUTH_REQUIRED` (the default), when there is none. With
+  `AUTH_REQUIRED=false` (the rollout only), a request without a token is served with a
+  null viewer: what it does records no actor, and its reminders are everyone's. Ingest and
+  the probes are outside the hook. `last_used_at` is written at most once a minute.
+  - `POST /api/enrol` `{ code, name, deviceName }` → `{ token, me }`: a one-time invite
+    code (16 characters of Crockford base32, 80 bits, 24 hours, case, spaces and dashes
+    ignored) for a new person, named `name`, or for another device of the person who made
+    it, whose name stays. A code is void once used, expired, or once the device that made
+    it is revoked; one answer for all (400). 30 attempts a minute in all, then 429 (in
+    memory, per replica). The token is `achtung_` and 32 random bytes; only its hash is
+    stored. Neither is logged.
+  - `GET /api/me` → `{ signIn: "optional" | "required", me }`, `me` null for an anonymous
+    request while sign-in is optional; a server from before sign-in answers 404, which is
+    how a client tells the three apart. `GET /api/me/devices`, `DELETE
+    /api/me/devices/{id}` (revokes one of the person's devices, this one too: signing out;
+    returns the rest), `POST /api/invites` `{ kind: "person" | "device" }` → `{ code,
+    expiresAt }`.
+  - `node src/admin.ts invite | list | revoke <device>` (`src/admin.ts`) runs in the
+    server's container with its `DATABASE_URL`: the first invite, everybody's devices and
+    pending invites, and revoking any device. No secret: whoever can exec there can read
+    the database anyway.
+  - Audit lines (`info`): device enrolled, invite created, device revoked, ignored alert
+    names changed, each with the actor; refused enrolments at `warn`.
 - Routes under `/api/` (`src/http/api.ts`), read-only except the silence button, the
-  reminders and the ignored alert names:
+  reminders and the ignored alert names. Reads are as the viewer sees them (below);
+  changes record the viewer as the event's actor:
   - `GET /api/channels`: channels by instance and name, with how many occurrences are
     firing and the latest event time. The client shows them as a tree: instances, then
     their channels. `Channel` and `Occurrence` both carry `instance`.
@@ -211,8 +246,21 @@ The identity below is a contract that features build on
     `remindDue`, run by `main.ts` every 30 seconds and at startup, claims each due
     reminder (`for update skip locked`), deletes it and records `reminded` in one
     transaction per reminder, so it comes due once, also with several servers, and one due
-    while the server was down comes due on the first sweep after. A reminder is everyone's
-    (ADR 0002).
+    while the server was down comes due on the first sweep after. A reminder is its
+    setter's (ADR 0028): `remindAt` is the viewer's own reminder, or an everyone's one (from
+    before sign-in, or set anonymously), the earlier. Setting one as a person replaces
+    theirs and an everyone's one; cancelling deletes both. A person's reminder coming due
+    records `reminded` with them as the actor and doesn't move the shared `lastEventAt`;
+    an everyone's one does, as before.
+  - Per viewer (`db/viewer.ts`): an occurrence's `lastEventAt` is the later of the shared
+    one and the viewer's latest `reminded` event on it, and `lastEventKind` is `reminded`
+    when that is the later; `GET /api/channels`' `lastEventAt` follows. Every read of an
+    occurrence goes through `selectOccurrences`, which applies it. A page reads the shared
+    index range for `limit + k` rows, k the viewer's lifted occurrences (whose reminder
+    came due after their last shared news; the partial index `events_actor` finds them),
+    plus those k themselves, and merges them in the viewer's order (`mergePage`); the
+    cursor carries the viewer's values, so each occurrence is listed once. The reconciler
+    reads as nobody.
   - `GET /api/occurrences/{id}/metrics/{panel}` ([ADR 0026](adr/0026-metrics-of-the-alerted-resource.md),
     proposed): a graph of what the alert is about, from its instance's metrics backend
     (`METRICS`). `panel` is one of a fixed set, `pod-cpu` for now; the occurrence's detail
@@ -291,13 +339,16 @@ The identity below is a contract that features build on
   The home view's alerts are read the same way, and a failed read is logged the same way.
 - `GET /api/events` (`src/http/events.ts`) is a Server-Sent Events stream of what changed
   (ADR 0019): `ready` on connect, then `changed` with `occurrences`, `silences` or
-  `settings`. It carries no data; clients re-read through the routes above. The services
+  `settings`. It carries no data; clients re-read through the routes above. It needs the
+  token like any route; an open stream checks its device by id at every keepalive (20 s)
+  and ends once it is revoked, so the reconnect gets 401. The services
   publish each change to `services/changes.ts` (`servicesFor` wraps the changing use
   cases; the reconciler publishes what it resolved), in memory, so one replica only.
 - Errors are `{ "error": "…" }`: 400 for invalid input (including a cursor the server
   never issued), 404 for an unknown channel or occurrence.
 - "New since last visit" is computed by the client from `lastEventAt` and its own read
-  state (ADR 0002). The server keeps no per-client state.
+  state (ADR 0002, kept by ADR 0028). The server keeps no read state; what it keeps per
+  person is their reminders, which lift `lastEventAt` for them (above).
 - Known limitation: `lastEventAt` is stamped before the ingest transaction commits, so
   two concurrent changes can commit in the opposite order to their timestamps. A client
   marker set between the two commits misses the earlier-stamped change. The client
@@ -320,7 +371,9 @@ The identity below is a contract that features build on
   writes nothing to disk, so it runs with a read-only root filesystem.
 - Configuration comes from the environment (`src/config.ts`): `DATABASE_URL` (required),
   `HOST`, `PORT`, `LOG_LEVEL`, `ALERTMANAGERS`, `IRM_API_URL`, `IRM_API_TOKEN`, `METRICS`,
-  `NOTIFICATION_DESTINATIONS`, `NOTIFICATIONS`. The
+  `NOTIFICATION_DESTINATIONS`, `NOTIFICATIONS`, `AUTH_REQUIRED` (default `true`; `false`
+  only while moving to sign-in, with a warning at startup, ADR 0028). With sign-in
+  required and nobody enrolled, startup logs how to make the first invite. The
   standard libpq variables (`PGPASSWORD`, …) fill in what `DATABASE_URL` leaves out, so a
   password never needs URL-encoding.
 - `ALERTMANAGERS` is a JSON object of instance name → `{ "url": "…", "username": "…",
@@ -753,7 +806,34 @@ The identity below is a contract that features build on
   `tampered-feed`, `failed`, `translocated`).
 - The server address is a setting (Settings window, General tab). The app allows plain
   HTTP (ATS exception in the generated Info.plist): servers are self-hosted and protected
-  by the operator's network, not by TLS (ADR 0002).
+  by the operator's network; the device token travels in a header, so TLS is advised where
+  that network isn't the operator's (ADR 0028).
+- Sign-in (ADR 0028). `AchtungServer(baseURL:token:)` sends the token with every request,
+  the change stream included, through `SignInMiddleware`, which turns any 401 into
+  `ServerError.signedOut` (the spec declares 401 on the security scheme, not per route).
+  `followChanges` stops on it with `.signedOut`. `AchtungServer.signedIn(at:)` reads the
+  token for the server from `TokenStore`: a file only the user can read,
+  `~/Library/Application Support/Achtung/tokens.json` (0600), per server URL. Not the
+  Keychain: the app is ad-hoc signed, so the data-protection Keychain refuses it (it needs
+  a team's entitlement) and a login-Keychain item is tied to the exact build, so every
+  update would ask for the password; with a Developer ID it moves to the Keychain.
+  `SignInState` (AchtungDomain) is the flow: unknown, not offered (an old server's 404),
+  optional, signed in, or needed (first time, or signed out). `AppModel` asks `GET
+  /api/me` on connect (`AppModel+SignIn.swift`); a 401 from it, a refresh or the stream
+  makes it `needed`: the window shows `SignInView` instead of the inbox, and the poll,
+  the stream and refreshes stop until a sign-in, so there's no error loop. `SignInForm`
+  takes the code (`InviteCode.isComplete` enables Sign In) and the name, prefilled with
+  the macOS account's full name; the device name is the Mac's. Signing in stores the token
+  and connects again. Settings has an Account tab (`AccountSettings`): not offered,
+  optional (the form, during the rollout), or signed in: name, this Mac, the person's
+  devices with Revoke, Invite Someone and Add a Device (the code once, with Copy), and
+  Sign Out of This Mac, which revokes this device on the server and forgets its token.
+- Who did it: an event's `actor` (`Person`) shows under it in the history
+  (`OccurrenceEvent.attribution`: "By Ada" for an action, "For Ada" for a reminder that
+  came due), with a silence's end ("Until …"); Copy for Agent adds "by Ada". Demo mode:
+  `demo-server.py` requires sign-in, accepts any well-formed token and any code of the
+  right shape, and names everything Alex Example; `demo.sh` stores a demo token so the
+  app starts signed in (`-signedOut`: the sign-in screen) and removes it at the end.
 - Package dependencies enforce the layering. The compiler rejects imports a package
   hasn't declared.
 - The domain and API packages must build on Linux, so they can't import AppKit or

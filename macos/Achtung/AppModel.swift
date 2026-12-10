@@ -3,33 +3,6 @@ import AchtungDomain
 import AppKit
 import Foundation
 
-/// The app's settings for macOS notifications (ADR 0013), kept on this Mac.
-enum NotificationSetting {
-    static let enabledKey = "notificationsEnabled"
-    static let criticalKey = "notifyCritical"
-    static let warningKey = "notifyWarning"
-    /// Paused until this time (seconds since the reference date); 0 when not paused.
-    static let pausedUntilKey = "notificationsPausedUntil"
-
-    static func severities(in defaults: UserDefaults) -> Set<Severity> {
-        var severities: Set<Severity> = []
-        if defaults.object(forKey: criticalKey) as? Bool ?? true {
-            severities.insert(.critical)
-        }
-        if defaults.bool(forKey: warningKey) {
-            severities.insert(.warning)
-        }
-        return severities
-    }
-
-    static func isOn(in defaults: UserDefaults, at now: Date) -> Bool {
-        let enabled = defaults.object(forKey: enabledKey) as? Bool ?? true
-        let pausedUntil = Date(
-            timeIntervalSinceReferenceDate: defaults.double(forKey: pausedUntilKey))
-        return enabled && pausedUntil <= now
-    }
-}
-
 /// The app's one connection to the server, alive with or without a window (ADR 0013): the
 /// inbox (`InboxModel`), refreshed every 30 seconds, and the notifications it brings. The
 /// window and the menu bar read the inbox; neither owns the refreshing.
@@ -41,6 +14,9 @@ final class AppModel {
 
     /// Nil while the server address is invalid.
     private(set) var inbox: InboxModel?
+    /// Where this Mac stands with the server (ADR 0028): while it needs a sign-in, the
+    /// window shows the sign-in screen and nothing polls (`AppModel+SignIn.swift`).
+    var signIn: SignInState = .unknown
     /// The server's ignored alert names, which neither notify nor count in the menu bar.
     private(set) var ignoredNames: Set<String> = []
     /// Opens the main window; set by the menu bar's label, which has SwiftUI's `openWindow`.
@@ -84,8 +60,9 @@ final class AppModel {
 
     /// Connects to the server at `url`, unless it's connected already: a new inbox and a
     /// new baseline.
-    func connect(to url: URL?) {
-        guard inbox?.baseURL != url else { return }
+    func connect(to url: URL?, again: Bool = false) {
+        guard again || inbox?.baseURL != url else { return }
+        signIn = .unknown
         poller?.cancel()
         changeStream?.stop()
         changeStream = nil
@@ -111,6 +88,7 @@ final class AppModel {
         self.inbox = inbox
         poller = Task { [weak self] in await self?.poll() }
         startChangeStream(for: inbox)
+        Task { await checkAccount(of: inbox) }
         Task { await requestAuthorizationIfOn() }
     }
 
@@ -156,7 +134,9 @@ final class AppModel {
     private func poll() async {
         while !Task.isCancelled {
             let age = ChangeStreamSchedule.pollAge(isLive: changeStream?.isLive == true)
-            if let inbox, inbox.lastUpdated.map({ Date.now.timeIntervalSince($0) > age }) ?? true {
+            if let inbox, !signIn.needsSignIn,
+                inbox.lastUpdated.map({ Date.now.timeIntervalSince($0) > age }) ?? true
+            {
                 requestRefresh(of: inbox)
             }
             do {

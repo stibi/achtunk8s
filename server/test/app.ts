@@ -3,9 +3,11 @@ import { onTestFinished } from "vitest";
 import type { AlertmanagerEndpoint } from "../src/clients/alertmanager.ts";
 import type { IrmEndpoint } from "../src/clients/irm.ts";
 import { buildApp, type Services } from "../src/http/app.ts";
+import type { SignIn } from "../src/http/auth.ts";
 import type { EventStreamOptions } from "../src/http/events.ts";
 import { changesFeed } from "../src/services/changes.ts";
 import { type AlertmanagerAlertsOptions, alertmanagerAlertsFrom } from "../src/services/home.ts";
+import { type Identity, identityFor } from "../src/services/identity.ts";
 import { servicesFor } from "../src/services/index.ts";
 import { type IrmHeartbeatsOptions, irmHeartbeatsFrom } from "../src/services/irm-heartbeats.ts";
 import { type MetricsBackend, type MetricsOptions, metricsFrom } from "../src/services/metrics.ts";
@@ -15,6 +17,22 @@ import { alertmanagerSource } from "../src/sources/alertmanager/index.ts";
 import { createTestDatabase } from "./database.ts";
 
 const unused = () => Promise.reject(new Error("this test uses no services"));
+
+/** For tests that never sign anyone in (health checks, the OpenAPI document). */
+export const unusedSignIn: SignIn = {
+  identity: {
+    authenticate: unused,
+    enrol: unused,
+    device: unused,
+    devices: unused,
+    revokeDevice: unused,
+    invite: unused,
+    isDeviceValid: unused,
+    hasPeople: unused,
+    admin: { invite: unused, list: unused, revokeDevice: unused },
+  },
+  required: true,
+};
 
 /** For tests that never reach a service (health checks, the OpenAPI document). */
 export const unusedServices: Services = {
@@ -57,12 +75,19 @@ export interface TestAppOptions {
   readonly events?: EventStreamOptions;
   /** The clock of the services themselves, e.g. the home view's last 24 hours. */
   readonly now?: () => Date;
+  /**
+   * Whether client routes need a signed-in device (ADR 0028). Off by default, so tests of
+   * other features make anonymous requests, as during the rollout.
+   */
+  readonly authRequired?: boolean;
 }
 
 /** The real app on a fresh test database. */
 export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
   app: FastifyInstance;
   services: Services;
+  /** Signs people in: `signIn(app, identity)` in test/sign-in.ts. */
+  identity: Identity;
   reconciler: Reconciler;
   /** The due-reminder sweep main.ts runs (ADR 0025), on the services' clock. */
   remindDue: () => Promise<number[]>;
@@ -90,7 +115,9 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
     },
     options.now,
   );
+  const identity = identityFor(db, options.now);
   const app = buildApp({
+    signIn: { identity, required: options.authRequired ?? false },
     logLevel: "warn",
     logStream: { write: (line) => logLines.push(JSON.parse(line) as Record<string, unknown>) },
     sources: [alertmanagerSource],
@@ -102,6 +129,7 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
   return {
     app,
     services,
+    identity,
     reconciler: reconcilerFor(db, alerts, changes, options.now),
     remindDue: services.remindDue,
   };

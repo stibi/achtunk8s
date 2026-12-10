@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { IncomingAlert } from "../domain/alert.ts";
 import type { ChannelRef } from "../domain/channel.ts";
 import type { ChangeKind, EventCause } from "../domain/occurrence.ts";
-import type { Transaction } from "./client.ts";
+import type { Database, Transaction } from "./client.ts";
 import { channels, events, occurrences } from "./schema.ts";
 
 export interface OccurrenceKey {
@@ -178,4 +178,31 @@ export async function resolveVanished(
   }
   await recordEvent(tx, id, "resolved", now, "vanished");
   return true;
+}
+
+/**
+ * Records that someone silenced these occurrences' alerts, or ended their own silence,
+ * through Achtung (ADR 0028). It isn't news: `lastEventAt` stays.
+ */
+export async function recordSilenceEvents(
+  db: Database,
+  occurrenceIds: readonly number[],
+  event:
+    | { readonly kind: "silenced"; readonly silencedUntil: Date }
+    | { readonly kind: "silence_ended" },
+  actorId: number | null,
+  now: Date,
+): Promise<void> {
+  if (occurrenceIds.length === 0) {
+    return;
+  }
+  await db.insert(events).values(
+    occurrenceIds.map((occurrenceId) => ({
+      occurrenceId,
+      kind: event.kind,
+      silencedUntil: event.kind === "silenced" ? event.silencedUntil : null,
+      actorId,
+      recordedAt: now,
+    })),
+  );
 }

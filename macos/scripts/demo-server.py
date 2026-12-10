@@ -29,16 +29,23 @@ alerts about a workload's pod have a CPU graph (pod-cpu), made up but believable
 the CPU limit before a latency or error alert, a crash-looping pod whose samples break off at
 each restart and end when it's replaced, a busy worker with a sidecar (two containers, so no
 request and limit lines: the alert names neither).
+Sign-in (ADR 0028) is required, as on a real server, unless DEMO_SIGN_IN=optional. Any
+invite code of the right shape signs in (the name typed becomes the demo person's), and
+any well-formed token is accepted, as one of the demo person's devices; demo.sh stores
+one for the app, so the demo starts signed in.
 
 Usage: python3 demo-server.py [port]   (macos/scripts/demo.sh starts it with the app)
 """
 
 import base64
 import datetime
+import itertools
 import json
 import math
+import os
 import queue
 import random
+import secrets
 import re
 import sys
 import threading
@@ -229,6 +236,9 @@ EMPTY_CHANNELS = [("us-prod", "search")]
 # Occurrence id -> (since, until). The backup was silenced before the demo started: it's
 # known and being worked on. Alertmanager sends nothing for a silenced alert.
 SILENCED = {12: (at(-300), at(3 * 60))}
+# What people did through Achtung that isn't in the scenario (ADR 0028): occurrence id ->
+# [(kind, time, silencedUntil, actor)]. A colleague silenced the backup.
+ACTIONS = {12: [("silenced", at(-300), at(3 * 60), {"id": 7, "name": "Grace Example"})]}
 RESEND_AFTER = datetime.timedelta(hours=1)
 # Setting or cancelling a reminder is in the history, but isn't news: it doesn't move
 # lastEventAt (ADR 0025).
@@ -397,6 +407,7 @@ def detail(occurrence_id, now):
         and (o["instance"], o["channel"], o["sourceKey"])
         == (described["instance"], described["channel"], described["sourceKey"])
     ]
+    # The demo person sets every reminder (they are personal, ADR 0028).
     history = [
         {
             "id": event_id,
@@ -404,9 +415,24 @@ def detail(occurrence_id, now):
             "cause": "vanished" if kind == "vanished" else None,
             "recordedAt": iso(time),
             "remindAt": iso(remind_at),
+            "silencedUntil": None,
+            "actor": PERSON if kind in ("reminder_set", "reminder_cancelled", "reminded") else None,
         }
         for event_id, kind, time, remind_at in events(occurrence_id, now)
+    ] + [
+        {
+            "id": occurrence_id * 1000 + 500 + n,
+            "kind": kind,
+            "cause": None,
+            "recordedAt": iso(time),
+            "remindAt": None,
+            "silencedUntil": iso(until),
+            "actor": actor,
+        }
+        for n, (kind, time, until, actor) in enumerate(ACTIONS.get(occurrence_id, []))
+        if time <= now
     ]
+    history.sort(key=lambda event: event["recordedAt"])
     others.sort(key=lambda o: o["startsAt"], reverse=True)
     return {"occurrence": described, "events": history, "otherOccurrences": others[:20],
             "metricPanels": ["pod-cpu"] if cpu_shape(described) else []}
@@ -883,15 +909,17 @@ def silence(occurrence_id, body, now):
     seconds = body.get("durationSeconds")
     if not isinstance(seconds, int) or not 60 <= seconds <= 30 * 24 * 3600:
         return 400, {"error": "durationSeconds must be between 60 and 2592000"}
-    SILENCED[occurrence_id] = (
-        still_since(SILENCED, occurrence_id, now), now + datetime.timedelta(seconds=seconds))
+    until = now + datetime.timedelta(seconds=seconds)
+    SILENCED[occurrence_id] = (still_since(SILENCED, occurrence_id, now), until)
+    ACTIONS.setdefault(occurrence_id, []).append(("silenced", now, until, dict(PERSON)))
     return 200, occurrence(occurrence_id, now)
 
 
 def unsilence(occurrence_id, now):
     if not 1 <= occurrence_id <= len(SCENARIO) or occurrence(occurrence_id, now) is None:
         return 404, {"error": "Occurrence not found"}
-    SILENCED.pop(occurrence_id, None)
+    if SILENCED.pop(occurrence_id, None) is not None:
+        ACTIONS.setdefault(occurrence_id, []).append(("silence_ended", now, None, dict(PERSON)))
     return 200, occurrence(occurrence_id, now)
 
 
@@ -923,9 +951,115 @@ def announce_occurrences():
             publish("occurrences")
 
 
+# Sign-in (ADR 0028): one made-up person, signed in on this Mac and one other device.
+SIGN_IN_REQUIRED = os.environ.get("DEMO_SIGN_IN", "required") != "optional"
+PERSON = {"id": 1, "name": "Alex Example"}
+DEVICES = {"achtung_demo-laptop": {"id": 2, "name": "Alex's MacBook Air",
+                                   "createdAt": iso(at(-60 * 24 * 30)),
+                                   "lastUsedAt": iso(at(-60 * 3))}}
+REVOKED = set()
+DEVICE_IDS = itertools.count(3)
+TOKEN = re.compile(r"achtung_[A-Za-z0-9_-]+")
+CODE_CHARACTERS = set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
+ACCOUNT_LOCK = threading.Lock()
+
+
+def device_of(token, now, name="Alex's iMac"):
+    """The demo person's device with this token, made on first sight."""
+    with ACCOUNT_LOCK:
+        if token not in DEVICES:
+            DEVICES[token] = {"id": next(DEVICE_IDS), "name": name,
+                              "createdAt": iso(now), "lastUsedAt": iso(now)}
+        DEVICES[token]["lastUsedAt"] = iso(now)
+        return DEVICES[token]
+
+
+def devices():
+    return {"devices": sorted(DEVICES.values(), key=lambda device: device["id"])}
+
+
+def enrol(body, now):
+    code = (body.get("code") or "").upper().replace("-", "").replace(" ", "")
+    code = code.replace("O", "0").replace("I", "1").replace("L", "1")
+    name = (body.get("name") or "").strip()
+    if len(code) != 16 or not set(code) <= CODE_CHARACTERS:
+        return 400, {"error": "This code is not valid (any more)"}
+    if not name:
+        return 400, {"error": "A name can't be empty"}
+    PERSON["name"] = name
+    token = f"achtung_{secrets.token_urlsafe(32)}"
+    # Not the name the app sends, which is the real Mac's: the demo shows made-up data only.
+    device = device_of(token, now, "Alex's iMac")
+    return 200, {"token": token, "me": {"actor": PERSON, "device": device}}
+
+
+def account(path, method, token, body, now):
+    """The account routes; None for any other path."""
+    if path == "/api/me" and method == "GET":
+        me = None if token is None else {"actor": PERSON, "device": device_of(token, now, "Alex's iMac")}
+        return 200, {"signIn": "required" if SIGN_IN_REQUIRED else "optional", "me": me}
+    if path.startswith("/api/me/") or path == "/api/invites":
+        if token is None:
+            return 401, {"error": "Sign in to use this server"}
+        if path == "/api/me/devices" and method == "GET":
+            return 200, devices()
+        if (match := re.fullmatch(r"/api/me/devices/(\d+)", path)) and method == "DELETE":
+            with ACCOUNT_LOCK:
+                found = [t for t, d in DEVICES.items() if d["id"] == int(match.group(1))]
+                for revoked in found:
+                    REVOKED.add(revoked)
+                    del DEVICES[revoked]
+            return (200, devices()) if found else (404, {"error": "Device not found"})
+        if path == "/api/invites" and method == "POST":
+            code = "".join(secrets.choice(sorted(CODE_CHARACTERS)) for _ in range(16))
+            return 200, {"code": "-".join(code[i:i + 4] for i in range(0, 16, 4)),
+                         "expiresAt": iso(now + datetime.timedelta(hours=24))}
+    return None
+
+
 class DemoAPI(BaseHTTPRequestHandler):
+    def signed_in(self):
+        """The request's token, None without one where that's allowed, or False after
+        answering 401."""
+        header = self.headers.get("Authorization") or ""
+        token = header[len("Bearer "):] if header.startswith("Bearer ") else None
+        if token is not None and TOKEN.fullmatch(token) and token not in REVOKED:
+            return token
+        if token is None and header == "" and not SIGN_IN_REQUIRED:
+            return None
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Bearer realm="achtung"')
+        data = json.dumps({"error": "Sign in to use this server" if not header
+                           else "This device is signed out: sign in again"}).encode()
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+        return False
+
+    def handle_account(self, method, body=None):
+        """Answers the sign-in routes and checks the token for the rest of the API; True
+        when the request was answered."""
+        path = urlparse(self.path).path
+        now = datetime.datetime.now(datetime.timezone.utc)
+        if path == "/api/enrol" and method == "POST":
+            self.reply(*enrol(body or {}, now))
+            return True
+        if not path.startswith("/api/"):
+            return False
+        token = self.signed_in()
+        if token is False:
+            return True
+        answer = account(path, method, token, body or {}, now)
+        if answer is not None:
+            self.reply(*answer)
+            return True
+        return False
+
     def do_GET(self):  # noqa: N802 (http.server's naming)
         url = urlparse(self.path)
+        if self.handle_account("GET"):
+            return
         if url.path == "/api/events":
             self.stream_changes()
             return
@@ -960,6 +1094,8 @@ class DemoAPI(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         match = re.fullmatch(r"/api/occurrences/(\d+)/silence", url.path)
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        if self.handle_account("POST", body):
+            return
         now = datetime.datetime.now(datetime.timezone.utc)
         if url.path == "/demo/fire":
             count = int(parse_qs(url.query).get("count", ["1"])[0])
@@ -979,6 +1115,8 @@ class DemoAPI(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         match = re.fullmatch(r"/api/occurrences/(\d+)/silence", path)
         reminder = re.fullmatch(r"/api/occurrences/(\d+)/reminder", path)
+        if self.handle_account("DELETE"):
+            return
         now = datetime.datetime.now(datetime.timezone.utc)
         if reminder:
             self.reply(*cancel_reminder(int(reminder.group(1)), now), announce="occurrences")
@@ -991,6 +1129,8 @@ class DemoAPI(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
         path = urlparse(self.path).path
         reminder = re.fullmatch(r"/api/occurrences/(\d+)/reminder", path)
+        if self.handle_account("PUT", body):
+            return
         if path == "/api/settings/ignored-alerts":
             self.reply(*set_ignored(body), announce="settings")
         elif reminder:

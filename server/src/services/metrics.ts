@@ -114,7 +114,8 @@ export async function getOccurrenceGraph(
   id: number,
   panel: MetricPanelId,
 ): Promise<OccurrenceGraphResult> {
-  const occurrence = await findOccurrence(db, id);
+  // The graph doesn't depend on who asks.
+  const occurrence = await findOccurrence(db, id, null);
   if (occurrence === null) {
     return { kind: "not-found" };
   }

@@ -10,13 +10,15 @@ extension ServerError {
         case .rejected: "The server rejected a request"
         case .silenceFailed: "Couldn't silence the alert"
         case .metricsFailed: "Couldn't read the metrics"
+        case .signedOut: "Signed out"
         }
     }
 
     var detail: String {
         switch self {
         case .unreachable(let message), .invalidResponse(let message), .notFound(let message),
-            .rejected(let message), .silenceFailed(let message), .metricsFailed(let message):
+            .rejected(let message), .silenceFailed(let message), .metricsFailed(let message),
+            .signedOut(let message):
             message
         }
     }

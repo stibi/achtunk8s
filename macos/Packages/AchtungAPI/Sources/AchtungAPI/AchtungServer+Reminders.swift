@@ -1,7 +1,8 @@
 import AchtungDomain
 import Foundation
 
-// "Remind Me" (ADR 0025): the server resurfaces the occurrence at a time, for everyone.
+// "Remind Me" (ADR 0025): the server resurfaces the occurrence at a time, for the person who
+// set the reminder (ADR 0028).
 
 extension AchtungServer {
     /// Sets the occurrence's reminder for `date`, replacing one it has, and returns the

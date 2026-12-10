@@ -30,10 +30,13 @@ describe("migrateDatabase", () => {
       "select table_name as name from information_schema.tables where table_schema = 'public' order by 1",
     );
     expect(tables.rows.map((row) => row.name)).toEqual([
+      "actors",
       "channels",
+      "credentials",
       "deliveries",
       "events",
       "ignored_alert_names",
+      "invites",
       "occurrences",
       "reminders",
     ]);
@@ -113,6 +116,28 @@ describe("migrateDatabase", () => {
     expect(rows.rows).toEqual([
       { key: "resolved", kind: "resolved" },
       { key: "firing", kind: "fired" },
+    ]);
+  });
+
+  it("keeps the reminders from before people as everyone's (ADR 0028)", async () => {
+    const { pool } = await createTestDatabase({ migrated: false });
+    await migrateUpTo(pool, 11);
+    await pool.query(`
+      insert into channels (slug, created_at) values ('example-prod', now());
+      insert into occurrences (channel_id, source, source_key, starts_at, status, severity, title,
+        labels, annotations, links, first_received_at, last_received_at)
+      values (1, 'alertmanager', 'k', '2026-10-13T08:00:00Z', 'firing', 'warning', 'A',
+        '{}', '{}', '[]', '2026-10-13T08:01:00Z', '2026-10-13T09:00:00Z');
+      insert into reminders (occurrence_id, remind_at) values (1, '2026-10-14T08:00:00Z');
+    `);
+
+    await migrateDatabase(pool);
+
+    const rows = await pool.query<{ occurrence: string; actor: number | null; at: Date }>(
+      "select occurrence_id as occurrence, actor_id as actor, remind_at as at from reminders",
+    );
+    expect(rows.rows).toEqual([
+      { occurrence: "1", actor: null, at: new Date("2026-10-14T08:00:00Z") },
     ]);
   });
 });

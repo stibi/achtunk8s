@@ -28,10 +28,12 @@ struct AchtungApp: App {
         // One window: notifications and the menu bar bring it back rather than opening more.
         Window("Achtung", id: Self.mainWindowID) {
             Group {
-                if let inbox = app.inbox {
+                if let inbox = app.inbox, case .needed(let reason) = app.signIn {
+                    SignInView(app: app, baseURL: inbox.baseURL, reason: reason)
+                } else if let inbox = app.inbox {
                     // A new address starts a fresh inbox for that server.
                     InboxView(model: inbox) { app.viewing($0, on: inbox.baseURL) }
-                        .id(inbox.baseURL)
+                        .id(ObjectIdentifier(inbox))
                 } else {
                     ContentUnavailableView {
                         Label("Invalid server address", systemImage: "link.badge.plus")

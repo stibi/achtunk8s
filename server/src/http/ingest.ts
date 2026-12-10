@@ -45,6 +45,8 @@ export function registerIngestRoutes(
         schema: {
           tags: ["ingest"],
           operationId: `ingest${name}`,
+          // Senders can't sign in like a person; ingest stays open (ADR 0028).
+          security: [],
           summary: `Webhook for ${source.id}. The body is the source's own payload.`,
           params: z.object({ instance: instanceParam, channel: channelParam }),
           response,
@@ -64,6 +66,7 @@ export function registerIngestRoutes(
         schema: {
           tags: ["ingest"],
           operationId: `ingest${name}WithoutInstance`,
+          security: [],
           summary: `Webhook for ${source.id}, without an instance. Deprecated: use the URL with one.`,
           description:
             "A name one named instance has resolves to its channel; otherwise the default instance's channel is used, created if needed.",

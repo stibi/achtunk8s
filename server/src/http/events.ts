@@ -1,6 +1,7 @@
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import type { ChangeKind, Changes } from "../services/changes.ts";
+import type { Identity } from "../services/identity.ts";
 import type { Api } from "./api-contract.ts";
 import { errorBody } from "./api-schemas.ts";
 
@@ -32,12 +33,13 @@ const description = [
   "- `ready`: sent once the stream is open. Re-read everything: changes made while the client wasn't connected were not sent.",
   '- `changed`: data `{"kind": "occurrences" | "silences" | "settings"}`. Re-read that part: occurrences (a notification arrived, or one resolved as vanished), silences set or ended through Achtung, or the shared settings.',
   "",
-  "A comment line keeps the stream open every so often. Silences changed in Alertmanager itself are not announced, so clients still poll, slower, as long as the stream is open. 503: too many streams are open.",
+  "Needs the device token like every client route; a stream whose device is signed out ends within a keepalive. A comment line keeps the stream open every so often. Silences changed in Alertmanager itself are not announced, so clients still poll, slower, as long as the stream is open. 503: too many streams are open.",
 ].join("\n");
 
 export function registerEventRoutes(
   api: Api,
   changes: Changes,
+  identity: Pick<Identity, "isDeviceValid">,
   { keepaliveMs = 20_000, maxStreams = 100 }: EventStreamOptions = {},
 ): void {
   // Each open stream, with what stops it: its keepalive and its subscription.
@@ -82,7 +84,7 @@ export function registerEventRoutes(
         },
       },
     },
-    async (_request, reply) => {
+    async (request, reply) => {
       if (open.size >= maxStreams) {
         reply.code(503);
         return { error: "Too many event streams are open" };
@@ -107,7 +109,25 @@ export function registerEventRoutes(
       const unsubscribe = changes.subscribe((kind: ChangeKind) => {
         send(`event: changed\ndata: ${JSON.stringify({ kind })}\n\n`);
       });
-      const keepalive = setInterval(() => send(": keepalive\n\n"), keepaliveMs);
+      // The stream checks its device with each keepalive: once it is revoked, the stream
+      // ends, and the reconnect gets a 401 (ADR 0028).
+      const deviceId = request.viewer?.deviceId ?? null;
+      const stillSignedIn = async () => {
+        try {
+          return deviceId === null || (await identity.isDeviceValid(deviceId));
+        } catch (error) {
+          // The database is down: the stream stays; the next keepalive asks again.
+          request.log.warn({ err: error }, "could not check an event stream's device");
+          return true;
+        }
+      };
+      const keepalive = setInterval(async () => {
+        if (await stillSignedIn()) {
+          send(": keepalive\n\n");
+        } else {
+          drop(stream);
+        }
+      }, keepaliveMs);
       open.set(stream, () => {
         clearInterval(keepalive);
         unsubscribe();

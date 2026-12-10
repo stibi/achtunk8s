@@ -118,6 +118,14 @@ private struct EventRow: View {
                     Text("For \(exactDateTime(remindAt))")
                         .foregroundStyle(.secondary)
                 }
+                if let silencedUntil = event.silencedUntil {
+                    Text("Until \(exactDateTime(silencedUntil))")
+                        .foregroundStyle(.secondary)
+                }
+                if let attribution = event.attribution {
+                    Text(attribution)
+                        .foregroundStyle(.secondary)
+                }
                 if vanished {
                     Text("Gone from Alertmanager")
                         .foregroundStyle(.secondary)
@@ -167,6 +175,8 @@ extension OccurrenceEvent.Kind {
         case .reminderSet: "Reminder set"
         case .reminderCancelled: "Reminder cancelled"
         case .reminded: "Reminder"
+        case .silenced: "Silenced"
+        case .silenceEnded: "Silence ended"
         }
     }
 
@@ -179,6 +189,8 @@ extension OccurrenceEvent.Kind {
         case .reminderSet: "alarm"
         case .reminderCancelled: "xmark.circle"
         case .reminded: "alarm.fill"
+        case .silenced: "bell.slash"
+        case .silenceEnded: "bell"
         }
     }
 
@@ -187,7 +199,7 @@ extension OccurrenceEvent.Kind {
         // Red stays reserved for critical severity.
         case .fired, .reopened: .primary
         case .resolved: .green
-        case .resent, .reminderSet, .reminderCancelled: .secondary
+        case .resent, .reminderSet, .reminderCancelled, .silenced, .silenceEnded: .secondary
         case .reminded: .primary
         }
     }

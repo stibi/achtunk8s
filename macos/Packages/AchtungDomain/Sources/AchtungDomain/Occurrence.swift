@@ -47,7 +47,7 @@ public struct Occurrence: Sendable, Hashable, Identifiable {
     /// the server couldn't ask its Alertmanager (ADR 0008). Nil means not silenced.
     public let silencedUntil: Date?
     /// When the reminder set on it comes due and resurfaces it; nil when none is pending
-    /// (ADR 0025). It is everyone's: the server has no users.
+    /// (ADR 0025). Yours, as reminders are personal (ADR 0028), or one from before sign-in.
     public let remindAt: Date?
 
     public init(
@@ -115,6 +115,11 @@ public struct OccurrenceEvent: Sendable, Hashable, Identifiable {
         /// A reminder came due: the occurrence is unread again and notifies, whatever its
         /// state (ADR 0025).
         case reminded
+        /// Someone silenced the alert through Achtung, until `silencedUntil` (ADR 0028). Not
+        /// news.
+        case silenced
+        /// Someone ended the alert's own silence through Achtung. Not news.
+        case silenceEnded = "silence_ended"
     }
 
     /// Why Achtung recorded an event without a notification for it (ADR 0014).
@@ -131,13 +136,30 @@ public struct OccurrenceEvent: Sendable, Hashable, Identifiable {
     public let recordedAt: Date
     /// The time a `reminderSet` event set the reminder for; nil for any other kind.
     public let remindAt: Date?
+    /// When a `silenced` event's silence ends; nil for any other kind.
+    public let silencedUntil: Date?
+    /// Who did it (ADR 0028); nil for a notification or Achtung itself, and for what was
+    /// done before sign-in or without it.
+    public let actor: Person?
 
-    public init(id: Int, kind: Kind, cause: Cause? = nil, recordedAt: Date, remindAt: Date? = nil) {
+    public init(
+        id: Int, kind: Kind, cause: Cause? = nil, recordedAt: Date, remindAt: Date? = nil,
+        silencedUntil: Date? = nil, actor: Person? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.cause = cause
         self.recordedAt = recordedAt
         self.remindAt = remindAt
+        self.silencedUntil = silencedUntil
+        self.actor = actor
+    }
+
+    /// Who the history names next to the event: "By Ada" for what someone did, "For Ada"
+    /// for their reminder coming due. Nil without an actor.
+    public var attribution: String? {
+        guard let actor else { return nil }
+        return kind == .reminded ? "For \(actor.name)" : "By \(actor.name)"
     }
 }
 

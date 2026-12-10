@@ -1,7 +1,19 @@
 import { AlertmanagerError } from "../clients/alertmanager.ts";
+import type { Database } from "../db/client.ts";
+import { recordSilenceEvents } from "../db/occurrences.ts";
+import { listOccurrenceFirings } from "../db/queries.ts";
+import { silenceAuthor, type Viewer } from "../domain/identity.ts";
 import type { AlertmanagerAlert } from "../domain/overview.ts";
+import { alertmanagerSource } from "../sources/alertmanager/index.ts";
 import type { AlertmanagerAlerts } from "./home.ts";
 import type { Silences } from "./silences.ts";
+
+/** Which of an instance's alerts to silence, by fingerprint, and for how long. */
+export interface AlertmanagerSilenceRequest {
+  readonly instance: string;
+  readonly fingerprints: readonly string[];
+  readonly durationSeconds: number;
+}
 
 /** What became of one of the alerts asked for. */
 interface AlertSilenceResult {
@@ -26,11 +38,11 @@ export type AlertmanagerSilenceResult =
  * Alertmanager. One gone from it since is reported, not silenced.
  */
 export async function silenceAlertmanagerAlerts(
-  silences: Silences,
-  alerts: AlertmanagerAlerts,
-  instance: string,
-  fingerprints: readonly string[],
-  durationSeconds: number,
+  db: Database,
+  { silences, alerts }: { readonly silences: Silences; readonly alerts: AlertmanagerAlerts },
+  viewer: Viewer,
+  { instance, fingerprints, durationSeconds }: AlertmanagerSilenceRequest,
+  now: Date,
 ): Promise<AlertmanagerSilenceResult> {
   if (!silences.canSilence(instance)) {
     return { kind: "not-found" };
@@ -51,7 +63,11 @@ export async function silenceAlertmanagerAlerts(
   });
   let endsAt: Date;
   try {
-    endsAt = await silences.createEach(instance, found.map(targetOf(instance)), durationSeconds);
+    endsAt = await silences.createEach(
+      instance,
+      found.map(targetOf(instance, silenceAuthor(viewer))),
+      durationSeconds,
+    );
   } catch (error) {
     if (error instanceof AlertmanagerError) {
       return { kind: "failed", reason: error.message };
@@ -60,6 +76,20 @@ export async function silenceAlertmanagerAlerts(
   } finally {
     alerts.invalidate(instance);
   }
+  // In the history of those that are in Achtung too (ADR 0028).
+  const inAchtung = await listOccurrenceFirings(
+    db,
+    alertmanagerSource.id,
+    instance,
+    found.map(({ fingerprint, startsAt }) => ({ fingerprint, startsAt })),
+  );
+  await recordSilenceEvents(
+    db,
+    inAchtung.map((occurrence) => occurrence.id),
+    { kind: "silenced", silencedUntil: endsAt },
+    viewer?.actor.id ?? null,
+    now,
+  );
   return {
     kind: "silenced",
     alerts: fingerprints.map((fingerprint) =>
@@ -70,7 +100,8 @@ export async function silenceAlertmanagerAlerts(
   };
 }
 
-const targetOf = (instance: string) => (alert: AlertmanagerAlert) => ({
+const targetOf = (instance: string, createdBy: string) => (alert: AlertmanagerAlert) => ({
+  createdBy,
   labels: alert.labels,
   comment: `Silenced from Achtung: ${instance}, ${alert.labels["alertname"] ?? alert.fingerprint}`,
 });

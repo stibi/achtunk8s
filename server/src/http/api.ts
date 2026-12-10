@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import { z } from "zod";
 import { type InstanceName, parseChannelSlug, parseInstanceName } from "../domain/channel.ts";
+import type { Viewer } from "../domain/identity.ts";
 import { parseLabelFilter } from "../domain/search.ts";
 import type { ListPosition, OccurrenceFilter, OccurrencePage } from "../services/inbox.ts";
 import type { Api, Inbox } from "./api-contract.ts";
@@ -135,6 +136,7 @@ type Failure = { readonly code: 400 | 404; readonly body: { readonly error: stri
 /** A channel's page, or why there is none. */
 async function channelPage(
   inbox: Inbox,
+  viewer: Viewer,
   instance: InstanceName | null,
   name: string,
   query: z.output<typeof listQuery>,
@@ -147,7 +149,7 @@ async function channelPage(
   const page =
     slug === null
       ? ({ found: false } as const)
-      : await inbox.listChannelOccurrences({ instance, slug }, filter);
+      : await inbox.listChannelOccurrences(viewer, { instance, slug }, filter);
   return page.found ? toPageBody(page) : channelNotFound;
 }
 
@@ -164,7 +166,9 @@ function registerChannelRoutes(api: Api, inbox: Inbox): void {
         response: { 200: channelListBody },
       },
     },
-    async () => ({ channels: (await inbox.listChannels()).map(toChannelBody) }),
+    async (request) => ({
+      channels: (await inbox.listChannels(request.viewer)).map(toChannelBody),
+    }),
   );
 
   const response = { 200: occurrencePageBody, 400: errorBody, 404: errorBody };
@@ -185,7 +189,7 @@ function registerChannelRoutes(api: Api, inbox: Inbox): void {
       const result =
         instance === null
           ? channelNotFound
-          : await channelPage(inbox, instance, request.params.slug, request.query);
+          : await channelPage(inbox, request.viewer, instance, request.params.slug, request.query);
       return "code" in result ? reply.code(result.code).send(result.body) : result;
     },
   );
@@ -208,7 +212,13 @@ function registerChannelRoutes(api: Api, inbox: Inbox): void {
       },
     },
     async (request, reply) => {
-      const result = await channelPage(inbox, null, request.params.slug, request.query);
+      const result = await channelPage(
+        inbox,
+        request.viewer,
+        null,
+        request.params.slug,
+        request.query,
+      );
       return "code" in result ? reply.code(result.code).send(result.body) : result;
     },
   );
@@ -231,7 +241,7 @@ function registerOccurrenceRoutes(api: Api, inbox: Inbox): void {
       if ("error" in filter) {
         return reply.code(400).send(filter);
       }
-      return toPageBody(await inbox.listOccurrences(filter));
+      return toPageBody(await inbox.listOccurrences(request.viewer, filter));
     },
   );
 
@@ -247,7 +257,7 @@ function registerOccurrenceRoutes(api: Api, inbox: Inbox): void {
       },
     },
     async (request, reply) => {
-      const detail = await inbox.getOccurrence(request.params.id);
+      const detail = await inbox.getOccurrence(request.viewer, request.params.id);
       if (detail === null) {
         return reply.code(404).send(notFound("Occurrence"));
       }

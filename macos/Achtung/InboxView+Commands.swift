@@ -192,7 +192,7 @@ extension InboxView {
             detail: occurrence?.alert.title, group: .action, systemImage: "alarm",
             shortcut: .remindMe, unavailable: occurrence == nil ? "No alert open" : nil,
             action: .choose(
-                prompt: "Bring it back as unread, for everyone using this server…",
+                prompt: "Bring it back as unread for you…",
                 from: choices))
     }
 

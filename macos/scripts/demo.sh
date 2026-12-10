@@ -6,7 +6,17 @@
 # with something unread, and removed when the app quits. So does its saved notification
 # state (ADR 0018): the demo server's clock starts afresh each time, so a saved one would
 # announce the made-up history as new.
+#
+# The demo server requires sign-in (ADR 0028). The app starts signed in with a demo token,
+# stored for the demo's address and removed again when the demo ends; with -signedOut it
+# starts on the sign-in screen instead, where any code of the right shape works.
 set -euo pipefail
+
+signed_in=true
+app_arguments=()
+for argument in "$@"; do
+  if [[ $argument == -signedOut ]]; then signed_in=false; else app_arguments+=("$argument"); fi
+done
 
 cd "$(dirname "$0")"
 port=8790
@@ -14,6 +24,28 @@ address="http://127.0.0.1:$port"
 bundle=io.github.stibi.achtung
 read_state_key="readState $address"
 notifications_key="notificationState $address"
+tokens="$HOME/Library/Application Support/Achtung/tokens.json"
+
+# Sets (or with no token, removes) the app's token for the demo's address.
+demo_token() {
+  python3 -I - "$tokens" "$address" "${1:-}" <<'PY'
+import json, os, sys
+path, address, token = sys.argv[1:4]
+try:
+    with open(path) as file:
+        tokens = json.load(file)
+except FileNotFoundError:
+    tokens = {}
+if token:
+    tokens[address] = token
+else:
+    tokens.pop(address, None)
+os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(descriptor, "w") as file:
+    json.dump(tokens, file)
+PY
+}
 
 # Something else on the port (an orphaned demo server, with its clock long past) would
 # answer in its place.
@@ -42,10 +74,11 @@ cleanup() {
   kill "$server" 2>/dev/null || true
   defaults delete "$bundle" "$read_state_key" 2>/dev/null || true
   defaults delete "$bundle" "$notifications_key" 2>/dev/null || true
+  demo_token
 }
 trap cleanup EXIT
-for _ in {1..50}; do curl -fsS "$address/api/channels" >/dev/null 2>&1 && break; sleep 0.1; done
-if ! curl -fsS "$address/api/channels" >/dev/null 2>&1; then
+for _ in {1..50}; do curl -sS -o /dev/null "$address/api/me" 2>/dev/null && break; sleep 0.1; done
+if ! curl -sS -o /dev/null "$address/api/me" 2>/dev/null; then
   echo "The demo server didn't start." >&2
   exit 1
 fi
@@ -67,7 +100,9 @@ subprocess.run(["defaults", "write", sys.argv[1], sys.argv[2], "-data",
                 json.dumps(state).encode().hex()], check=True)
 PY
 
-./run.sh -serverAddress "$address" "$@"
+if $signed_in; then demo_token "achtung_demo-$(uuidgen)"; else demo_token; fi
+
+./run.sh -serverAddress "$address" ${app_arguments[@]+"${app_arguments[@]}"}
 echo "Demo server on $address. A critical alert fires in 45 seconds, another resolves"
 echo "after 2.5 minutes. Quit Achtung to end the demo."
 sleep 3
@@ -76,3 +111,4 @@ trap - EXIT
 kill "$server" 2>/dev/null || true
 defaults delete "$bundle" "$read_state_key" 2>/dev/null || true
 defaults delete "$bundle" "$notifications_key" 2>/dev/null || true
+demo_token

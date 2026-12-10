@@ -24,6 +24,7 @@ pnpm --dir server run db:generate   # write a migration after changing src/db/sc
 pnpm --dir server run api:generate  # rewrite api/openapi.yaml after changing a route or its schema (update macos/scripts/demo-server.py to match)
 pnpm --dir server run dev           # run the server locally (needs DATABASE_URL; no build step)
 pnpm --dir server run notify:preview   # print the Teams card for a made-up alert (--resolved, --config, --format; ADR 0030)
+pnpm --dir server run admin invite  # sign-in (ADR 0028): an invite code; also list, revoke <device> (node src/admin.ts in the container)
 pnpm --dir server run test:mutation # mutation tests (slow; runs nightly in CI)
 ```
 
@@ -68,7 +69,9 @@ get a change through. If you believe a rule is wrong, stop and say why.
   firing updates it and never counts as new. After an hour without an event it records a
   `resent` event, which resurfaces the alert (ADR 0009; the alert identity section in
   `docs/architecture.md`).
-- **No auth, no users** (ADR 0002). Don't add login, user tables or per-user state.
+- **People sign in; only what ADR 0028 lists is per person** (attribution, reminders).
+  Client routes need a device token and record who acted (`request.viewer`); ingest
+  stays open. Read state, assignment, roles and the like need their own decision first.
 - **Tests are part of the change.** A bug fix starts with a failing test. Source
   adapters are tested against anonymized fixtures in `server/test/fixtures/<source>/`.
   Use the real Postgres via Testcontainers, never a mocked database.
@@ -113,7 +116,7 @@ macos/scripts/install.sh            # build-release.sh, installed into ~/Applica
 macos/scripts/build-release.sh      # Release build, version = commit hash, build number = commit count; prints the app's path
 python3 -B -m unittest discover -s macos/scripts -p 'test_*.py'   # tests of appcast.py, the update feed's script (also on Linux)
 macos/scripts/run.sh                # Debug build of the working tree, started (quits a running Achtung)
-macos/scripts/demo.sh               # demo mode: run.sh against demo-server.py, a fake server with made-up alerts
+macos/scripts/demo.sh               # demo mode: run.sh against demo-server.py, a fake server with made-up alerts, signed in (-signedOut: the sign-in screen)
 curl -X POST 'http://127.0.0.1:8790/demo/fire?count=1'   # demo mode: fire new critical alerts now (/demo/resend resends one), to try notifications
 macos/scripts/demo.sh -simulateUpdate available   # demo mode with a made-up update in the toolbar (also up-to-date, tampered-update, tampered-feed, failed, translocated)
 curl -X POST http://127.0.0.1:8790/demo/remind           # demo mode: every pending reminder comes due now

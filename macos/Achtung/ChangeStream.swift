@@ -23,6 +23,7 @@ final class ChangeStream {
 
     private let server: AchtungServer
     private let reread: (Set<ServerChange>) -> Void
+    private let signedOut: () -> Void
     private var connection: Task<Void, Never>?
     private var gathered: Set<ServerChange> = []
     private var flush: Task<Void, Never>?
@@ -37,10 +38,15 @@ final class ChangeStream {
     /// Stopped for good: a network change or wake queued before `stop()` doesn't reconnect.
     private var stopped = false
 
-    /// `reread` is told what to read again: every kind on `ready`.
-    init(server: AchtungServer, reread: @escaping (Set<ServerChange>) -> Void) {
+    /// `reread` is told what to read again: every kind on `ready`. `signedOut`: the server
+    /// refused this Mac (ADR 0028); the stream has stopped.
+    init(
+        server: AchtungServer, reread: @escaping (Set<ServerChange>) -> Void,
+        signedOut: @escaping () -> Void
+    ) {
         self.server = server
         self.reread = reread
+        self.signedOut = signedOut
     }
 
     func start() {
@@ -107,6 +113,9 @@ final class ChangeStream {
             if let failure {
                 print("Achtung's change stream failed, polling meanwhile: \(failure)")
             }
+        case .signedOut:
+            isLive = false
+            signedOut()
         }
     }
 

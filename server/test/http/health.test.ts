@@ -1,6 +1,6 @@
 import { describe, expect, it, onTestFinished } from "vitest";
 import { buildApp } from "../../src/http/app.ts";
-import { unusedServices } from "../app.ts";
+import { unusedServices, unusedSignIn } from "../app.ts";
 
 function testApp(checkReady: () => Promise<void>, logLines: Record<string, unknown>[] = []) {
   const app = buildApp({
@@ -8,6 +8,7 @@ function testApp(checkReady: () => Promise<void>, logLines: Record<string, unkno
     logStream: { write: (line) => logLines.push(JSON.parse(line) as Record<string, unknown>) },
     sources: [],
     services: unusedServices,
+    signIn: unusedSignIn,
     checkReady,
   });
   onTestFinished(() => app.close());

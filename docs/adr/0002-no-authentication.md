@@ -1,6 +1,6 @@
 # 0002: No authentication or users (for now)
 
-- Status: accepted
+- Status: accepted; to be superseded by [ADR 0028](0028-users-and-sign-in.md) (proposed)
 - Date: 2026-10-13
 
 ## Context
