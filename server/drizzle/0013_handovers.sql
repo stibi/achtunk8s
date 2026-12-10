@@ -26,6 +26,8 @@ CREATE TABLE "handovers" (
 	"timeout_seconds" integer NOT NULL,
 	"state" "handover_state" NOT NULL,
 	"requested_at" timestamp with time zone NOT NULL,
+	"requested_by" integer,
+	"cancelled_by" integer,
 	"claimed_at" timestamp with time zone,
 	"lease_expires_at" timestamp with time zone,
 	"deadline_at" timestamp with time zone,
@@ -43,6 +45,8 @@ CREATE TABLE "handovers" (
 --> statement-breakpoint
 ALTER TABLE "handover_progress" ADD CONSTRAINT "handover_progress_handover_id_handovers_id_fk" FOREIGN KEY ("handover_id") REFERENCES "public"."handovers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "handovers" ADD CONSTRAINT "handovers_occurrence_id_occurrences_id_fk" FOREIGN KEY ("occurrence_id") REFERENCES "public"."occurrences"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "handovers" ADD CONSTRAINT "handovers_requested_by_actors_id_fk" FOREIGN KEY ("requested_by") REFERENCES "public"."actors"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "handovers" ADD CONSTRAINT "handovers_cancelled_by_actors_id_fk" FOREIGN KEY ("cancelled_by") REFERENCES "public"."actors"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "handover_progress_handover_id" ON "handover_progress" USING btree ("handover_id","id");--> statement-breakpoint
 CREATE INDEX "handovers_occurrence_id" ON "handovers" USING btree ("occurrence_id","id" DESC NULLS LAST);--> statement-breakpoint
 CREATE UNIQUE INDEX "handovers_one_active" ON "handovers" USING btree ("occurrence_id","handler_id","action_id") WHERE "handovers"."state" in ('requested', 'running');--> statement-breakpoint

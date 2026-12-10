@@ -4,8 +4,9 @@ import type { Api, Handovers } from "./api-contract.ts";
 import { errorBody } from "./api-schemas.ts";
 import { handoverBody, handoverId, handoverStates, toHandoverBody } from "./handover-schemas.ts";
 
-// What a client does with handovers (ADR 0022): ask for one, cancel it, read them. Open like
-// the rest of the client API (ADR 0002); only the handler API takes a token (ADR 0023).
+// What a client does with handovers (ADR 0022): ask for one, cancel it, read them. Behind
+// sign-in like the rest of the client API, and a handover records who asked for it and who
+// cancelled it (ADR 0028). The handler API takes a handler's token instead (ADR 0023).
 
 const id = z.coerce.number().int().positive();
 const notFound = { error: "Handover not found" };
@@ -65,7 +66,7 @@ export function registerHandoverRoutes(api: Api, handovers: Handovers): void {
     },
     async (request, reply) => {
       const { handler, action } = request.body;
-      const result = await handovers.create(request.params.id, handler, action);
+      const result = await handovers.create(request.viewer, request.params.id, handler, action);
       switch (result.kind) {
         case "created":
           return reply.code(201).send(toHandoverBody(result.handover));
@@ -147,7 +148,7 @@ function registerHandoverRoute(api: Api, handovers: Handovers): void {
       },
     },
     async (request, reply) => {
-      const result = await handovers.cancel(request.params.id);
+      const result = await handovers.cancel(request.viewer, request.params.id);
       switch (result.kind) {
         case "cancelled":
           return toHandoverBody(result.handover);

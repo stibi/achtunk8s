@@ -1,4 +1,5 @@
 import type { Database } from "../db/client.ts";
+import type { Viewer } from "../domain/identity.ts";
 import type { Changes } from "./changes.ts";
 import { handoverChanges } from "./handover-changes.ts";
 import {
@@ -34,9 +35,10 @@ export function handoverServicesFor(
   const change = handoverChanges(db, changes, now);
   return {
     of: (occurrence: Parameters<typeof handoversOf>[2]) => handoversOf(db, change, occurrence),
-    create: (occurrenceId: number, handler: string, action: string) =>
-      createHandover(db, change, occurrenceId, handler, action),
-    cancel: (id: number) => cancelHandover(change, id),
+    // Changes record who made them (ADR 0028).
+    create: (viewer: Viewer, occurrenceId: number, handler: string, action: string) =>
+      createHandover(db, change, viewer, occurrenceId, handler, action),
+    cancel: (viewer: Viewer, id: number) => cancelHandover(change, viewer, id),
     get: (id: number) => getHandover(db, change, id),
     list: (filter: Parameters<typeof listAllHandovers>[2]) => listAllHandovers(db, change, filter),
     register: (handler: string, registration: HandlerRegistration) =>

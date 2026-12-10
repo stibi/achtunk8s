@@ -100,13 +100,12 @@ export function buildApp(options: AppOptions): FastifyInstance {
         options.events,
       );
     });
-    // Not behind sign-in: a handler is a program with a token of its own (ADR 0023).
-    registerHandlerRoutes(
-      routes,
-      options.services.handovers,
-      options.services.changes,
-      options.handlers ?? { tokens: null },
-    );
+    // Not behind sign-in: a handler is a program with a token of its own (ADR 0023). Where
+    // people must sign in, a handler must have one: without any configured, none gets in.
+    registerHandlerRoutes(routes, options.services.handovers, options.services.changes, {
+      ...options.handlers,
+      tokens: options.handlers?.tokens ?? (options.signIn.required ? new Map() : null),
+    });
   });
   return app;
 }

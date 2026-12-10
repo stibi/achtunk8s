@@ -330,6 +330,10 @@ export const handovers = pgTable(
     timeoutSeconds: integer().notNull(),
     state: handoverState().notNull(),
     requestedAt: timestamptz().notNull(),
+    // Who asked, and who cancelled it if someone did (ADR 0028); null when nobody was
+    // signed in.
+    requestedBy: integer().references(() => actors.id),
+    cancelledBy: integer().references(() => actors.id),
     claimedAt: timestamptz(),
     leaseExpiresAt: timestamptz(),
     deadlineAt: timestamptz(),

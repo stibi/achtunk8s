@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { type Handover, handoverIdRule } from "../domain/handover.ts";
 import type { ActionOffer } from "../services/handovers.ts";
-import { timestamp } from "./api-schemas.ts";
+import { actorBody, timestamp } from "./api-schemas.ts";
 
 // The JSON shapes of handovers (ADR 0022), for the client routes and the handler API.
 
@@ -41,6 +41,12 @@ export const handoverBody = z
           "expired: no handler took it within 10 minutes",
       ),
     requestedAt: timestamp,
+    requestedBy: actorBody
+      .nullable()
+      .describe("Who asked for it; null when nobody was signed in (ADR 0028)"),
+    cancelledBy: actorBody
+      .nullable()
+      .describe("Cancelled: who cancelled it; null when nobody was signed in, and otherwise"),
     claimedAt: timestamp.nullable().describe("When a handler took it; null when none did"),
     deadlineAt: timestamp.nullable().describe("While running: when it times out. Null otherwise"),
     finishedAt: timestamp
@@ -82,6 +88,8 @@ export function toHandoverBody(handover: Handover): z.infer<typeof handoverBody>
   return {
     ...{ id, occurrenceId, handler, handlerName, handlerVersion, action, title, state },
     requestedAt: handover.requestedAt.toISOString(),
+    requestedBy: handover.requestedBy,
+    cancelledBy: handover.state === "cancelled" ? handover.cancelledBy : null,
     claimedAt: "claimedAt" in handover ? iso(handover.claimedAt) : null,
     deadlineAt: handover.state === "running" ? iso(handover.deadlineAt) : null,
     finishedAt: "finishedAt" in handover ? iso(handover.finishedAt) : null,

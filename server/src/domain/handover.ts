@@ -1,5 +1,6 @@
 import type { Severity } from "./alert.ts";
 import { channelSlugRule } from "./channel.ts";
+import type { Actor } from "./identity.ts";
 
 // Handing an alert over to a plugin (ADR 0022). A plugin's process is an alert handler: it
 // registers the actions it offers, and a handover is one occurrence given to one action.
@@ -112,8 +113,16 @@ export type HandoverProgress =
       readonly finishedAt: Date;
       readonly error: string;
     }
-  /** `claimedAt` is null when it was cancelled before a handler took it. */
-  | { readonly state: "cancelled"; readonly claimedAt: Date | null; readonly finishedAt: Date }
+  /**
+   * `claimedAt` is null when it was cancelled before a handler took it; `cancelledBy` when
+   * nobody was signed in.
+   */
+  | {
+      readonly state: "cancelled";
+      readonly claimedAt: Date | null;
+      readonly finishedAt: Date;
+      readonly cancelledBy: Actor | null;
+    }
   | { readonly state: "timed_out"; readonly claimedAt: Date; readonly finishedAt: Date }
   | { readonly state: "expired"; readonly finishedAt: Date };
 
@@ -130,6 +139,8 @@ export type Handover = HandoverProgress & {
   readonly action: string;
   readonly title: string;
   readonly requestedAt: Date;
+  /** Who asked for it (ADR 0028); null when nobody was signed in. */
+  readonly requestedBy: Actor | null;
   /** What the handler reported while working, oldest first. */
   readonly progress: readonly { readonly at: Date; readonly message: string }[];
 };

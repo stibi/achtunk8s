@@ -95,3 +95,13 @@ private func detail(_ handovers: [Handover]) -> OccurrenceDetail {
             == "herdr agent didn't finish in time")
     #expect(handover(1, .expired(finishedAt: later)).statusLine == "herdr agent didn't take it")
 }
+
+@Test func aCancelledHandoverNamesWhoCancelledItWhenSomeoneSignedInDid() {
+    let byGrace = Handover(
+        id: 1, occurrenceID: 42, handler: "herdr-agent", handlerName: "herdr agent",
+        handlerVersion: "0.1.0", action: "investigate", title: "Investigate with Agent",
+        requestedAt: start, state: cancelled, cancelledBy: Person(name: "Grace Example"))
+
+    #expect(byGrace.statusLine == "Cancelled by Grace Example")
+    #expect(handover(2, cancelled).statusLine == "Cancelled")
+}

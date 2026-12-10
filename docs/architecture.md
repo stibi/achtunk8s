@@ -411,8 +411,12 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   when the server closes, answering with `connection: close`.
 - **Handler tokens** ([ADR 0023](adr/0023-handler-token.md), `src/http/handler-auth.ts`):
   with `HANDLER_TOKENS` set, a hook on the handler routes requires the handler's bearer
-  token, compared in constant time; a handler acts only under its own id. The client
-  routes stay open (ADR 0002).
+  token, compared in constant time; a handler acts only under its own id. The handler
+  routes are outside the sign-in hook: a handler's token is not a device token, and a
+  device token gets nothing there. Where sign-in is required and no tokens are set, the
+  hook refuses every handler. The client's handover routes are behind sign-in like the
+  rest, and a handover records who asked for it and who cancelled it (`requested_by`,
+  `cancelled_by`, ADR 0028).
 - **The SDK** (`sdk/typescript/`, a workspace package of its own with its own `check`):
   `runHandler` (register, claim, renew, answer), `agentReport` (the alert as Markdown,
   the same text as the client's Copy for Agent), a fake server for plugin authors
@@ -483,8 +487,8 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   regex or an unknown placeholder fails the start.
 - `HANDLER_TOKENS` is a JSON object of handler id → token (at least 16 characters),
   the plugins that may use the handler API (ADR 0023). Secrets, so set it from a secret.
-  Without it the handler API is open like the rest, and a registering handler is logged
-  as a warning.
+  Without it no plugin can connect; only with `AUTH_REQUIRED=false` is the handler API
+  open without it, and a registering handler is logged as a warning.
 - `IRM_API_URL` (e.g. `https://oncall-prod-eu-west-0.grafana.net/oncall`, no credentials
   in it) and `IRM_API_TOKEN` (sent raw as `Authorization`) go together or not at all.
   The token is a secret. Without them, no tile has an IRM heartbeat.

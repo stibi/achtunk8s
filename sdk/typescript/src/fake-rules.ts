@@ -163,6 +163,9 @@ export function shown(handover: StoredHandover) {
   return {
     ...rest,
     requestedAt: iso(handover.requestedAt),
+    // The fake has no people: nobody is signed in to it.
+    requestedBy: null,
+    cancelledBy: null,
     claimedAt: iso(handover.claimedAt),
     deadlineAt: handover.state === "running" ? iso(handover.deadlineAt) : null,
     finishedAt: iso(handover.finishedAt),

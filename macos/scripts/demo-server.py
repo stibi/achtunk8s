@@ -486,6 +486,7 @@ Roll back the pool size, or raise the limit: see [the deploy](https://deploys.ex
 """
 # As asked for; the state is made from the time since (handover_view).
 HANDOVERS = [{"id": 1, "occurrenceId": 1, "plugin": PLUGINS[0], "cancelledAt": None,
+              "cancelledBy": None, "requestedBy": {"id": 2, "name": "Sam Example"},
               "requestedAt": START - datetime.timedelta(minutes=25), "fails": False}]
 FAIL_NEXT = [False]  # POST /demo/handover-fail: the next handover fails
 
@@ -514,13 +515,15 @@ def handover_view(handover, now):
         "handler": plugin["handler"], "handlerName": plugin["handlerName"],
         "handlerVersion": plugin["handlerVersion"], "action": plugin["action"],
         "title": plugin["title"], "state": "requested", "requestedAt": iso(asked),
+        "requestedBy": handover["requestedBy"], "cancelledBy": None,
         "claimedAt": iso(claimed) if seen >= 2 else None, "deadlineAt": None,
         "finishedAt": None, "summary": None, "body": None, "links": [], "error": None,
         "progress": [{"at": iso(asked + datetime.timedelta(seconds=after)), "message": message}
                      for after, message in PROGRESS if after <= seen],
     }
     if cancelled and now >= cancelled:
-        view.update(state="cancelled", finishedAt=iso(cancelled))
+        view.update(state="cancelled", finishedAt=iso(cancelled),
+                    cancelledBy=handover["cancelledBy"])
     elif age >= 9 and handover["fails"]:
         view.update(state="failed", finishedAt=iso(finished),
                     error="The agent wrote no findings before it stopped")
@@ -549,7 +552,8 @@ def hand_over(occurrence_id, body, now):
     if not plugin["connected"]:
         return 409, {"error": f"{plugin['handlerName']} isn't connected"}
     handover = {"id": len(HANDOVERS) + 1, "occurrenceId": occurrence_id, "plugin": plugin,
-                "requestedAt": now, "cancelledAt": None, "fails": FAIL_NEXT[0]}
+                "requestedAt": now, "requestedBy": dict(PERSON), "cancelledAt": None,
+                "cancelledBy": None, "fails": FAIL_NEXT[0]}
     FAIL_NEXT[0] = False
     HANDOVERS.append(handover)
     return 201, handover_view(handover, now)
@@ -563,6 +567,7 @@ def cancel_handover(handover_id, now):
     if state not in ("requested", "running"):
         return 409, {"error": f"The handover is {state} already"}
     handover["cancelledAt"] = now
+    handover["cancelledBy"] = dict(PERSON)
     return 200, handover_view(handover, now)
 
 

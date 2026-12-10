@@ -483,7 +483,7 @@ state them for other authors.
 - **What was handed over:** the claim stores its payload exactly as the handler
   received it (`snapshot`: the occurrence, its events and its other occurrences),
   because an occurrence's row keeps only the latest reported fields.
-- Not recorded: who pressed the button. There are no users (ADR 0002).
+- Who pressed the button: recorded since sign-in (ADR 0028), see Progress.
 - `GET /api/handovers` lists them all, newest first.
 
 ---
@@ -754,6 +754,13 @@ differ from the sketch in section 2, they are right. The differences:
   server. Running it in CI is still phase 3.
 - The branch was rebased onto `main` on 2026-11-25, which has the change stream
   (ADR 0019); the migration is `0013_handovers`.
+- Rebased again on 2026-12-10 onto sign-in (ADR 0028), Teams notifications and the
+  memory graph. Sections 3, 4 and 6 above were written for a server without users; what
+  holds now: the client's handover routes need a signed-in device, a handover records
+  who asked and who cancelled (`requestedBy`, `cancelledBy`, shown on the card), and a
+  server that requires sign-in takes handlers only with `HANDLER_TOKENS`
+  ([ADR 0023](../adr/0023-handler-token.md), "Changed by sign-in"). Not done: a handler
+  as an actor with a credential in the database, which ADR 0028 asks for.
 - Up to 100 claims may wait at once, not 20: with 50 handlers, 20 would leave most of
   them polling.
 - A handler also counts as connected while it holds a running handover, since a lease

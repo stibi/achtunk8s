@@ -125,6 +125,10 @@ private let investigate = ActionOffer(
 
     #expect(handover.state == .cancelled(claimedAt: at("10:00:02"), finishedAt: at("10:01:00")))
     #expect(!handover.isActive)
+    // Who asked and who cancelled, as the server names them (ADR 0028).
+    #expect(handover.requestedBy == Person(name: "Ada Example"))
+    #expect(handover.cancelledBy == Person(name: "Grace Example"))
+    #expect(handover.statusLine == "Cancelled by Grace Example")
 }
 
 @Test func cancellingOneThatEndedIsTheServersReason() async {

@@ -18,6 +18,7 @@ import {
   isConnected,
   maxActiveHandovers,
 } from "../domain/handover.ts";
+import type { Viewer } from "../domain/identity.ts";
 import type { Occurrence } from "../domain/occurrence.ts";
 import type { ChangeHandovers } from "./handover-changes.ts";
 
@@ -118,6 +119,7 @@ async function offered(
 export async function createHandover(
   db: Database,
   change: ChangeHandovers,
+  viewer: Viewer,
   occurrenceId: number,
   handlerId: string,
   actionId: string,
@@ -158,6 +160,7 @@ export async function createHandover(
         actionId,
         actionTitle: offer.action.title,
         timeoutSeconds: offer.action.timeoutSeconds,
+        requestedBy: viewer?.actor.id ?? null,
       },
       now,
     );
@@ -170,7 +173,11 @@ function refused(reason: string) {
 }
 
 /** Ends a requested or running handover now. Its handler learns it from its next call. */
-export function cancelHandover(change: ChangeHandovers, id: number): Promise<CancelHandoverResult> {
+export function cancelHandover(
+  change: ChangeHandovers,
+  viewer: Viewer,
+  id: number,
+): Promise<CancelHandoverResult> {
   return change<CancelHandoverResult>(async (tx, now) => {
     const record = await findHandover(tx, id);
     if (record === null) {
@@ -179,7 +186,11 @@ export function cancelHandover(change: ChangeHandovers, id: number): Promise<Can
     if (!isActive(record.handover.state)) {
       return { value: { kind: "ended", state: record.handover.state }, changed: false };
     }
-    await endHandover(tx, id, { state: "cancelled", finishedAt: now });
+    await endHandover(tx, id, {
+      state: "cancelled",
+      finishedAt: now,
+      cancelledBy: viewer?.actor.id ?? null,
+    });
     return { value: { kind: "cancelled", handover: await stored(tx, id) }, changed: true };
   });
 }

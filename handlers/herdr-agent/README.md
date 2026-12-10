@@ -38,8 +38,10 @@ credentials and its network allow, not by what it was told:
 1. **Read-only credentials, made for the agent.** A kubeconfig bound to a role that can
    get, list and read logs, and cannot read Secrets; a Grafana token with the Viewer
    role. Not the credentials you work with yourself.
-2. **No way to the Achtung server.** Achtung's own API is open inside your network and
-   can silence alerts. Run the agent so that it cannot reach it (a firewall rule for
+2. **No way to the Achtung server.** Its ingest is open inside your network, so an agent
+   that reaches it can inject alerts; and with a signed-in device's token, or on a
+   server with sign-in turned off, it can silence them. Run the agent so that it cannot
+   reach it (a firewall rule for
    the agent's user, or a tool allowlist without general network access). The handler
    itself needs to reach Achtung; the agent does not.
 3. **A tool allowlist as the second layer**: reading and searching files, the read-only
@@ -82,7 +84,7 @@ AGENT_ARGS='["--settings","/home/me/achtung-agent/agent-settings.json"]' \
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `ACHTUNG_URL`           | Required. The Achtung server.                                                                                                      |
 | `ACHTUNG_HANDLER_ID`    | This handler's id on the server; `herdr-agent` when left out.                                                                      |
-| `ACHTUNG_HANDLER_TOKEN` | Its token, when the server sets `HANDLER_TOKENS`.                                                                                  |
+| `ACHTUNG_HANDLER_TOKEN` | Its token from the server's `HANDLER_TOKENS`. Needed unless sign-in is off there.                                                  |
 | `WORK_DIR`              | Required, absolute. Where the agents run. Each handover gets `handovers/<id>/` in it, with `alert.md` and the agent's `result.md`. |
 | `AGENT_KIND`            | One of herdr's agent kinds; `claude`.                                                                                              |
 | `AGENT_ARGS`            | The agent's own arguments, as a JSON array of strings.                                                                             |

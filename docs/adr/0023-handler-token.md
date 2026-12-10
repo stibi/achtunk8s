@@ -67,3 +67,24 @@ The user decided on 2026-11-15 that handlers need a token.
   actions fixed in the server's configuration with open claiming (stops rogue buttons,
   not stolen handovers); one token shared by all handlers (one leak exposes every
   handler, and a handler could answer for another).
+
+## Changed by sign-in (2026-12-10)
+
+This was decided while ADR 0002 held. ADR 0028 has since put the client API behind
+sign-in. What that changes here:
+
+- **Without `HANDLER_TOKENS`, a server that requires sign-in takes no handler.** An open
+  handler API would let anyone who reaches the server register a handler, claim what
+  people hand over and so read alerts without signing in. The open handler API is left
+  only where sign-in is off (`AUTH_REQUIRED=false`), with the warning.
+- **The client's handover routes need a signed-in device**, like the rest of the client
+  API, so creating and cancelling a handover are no longer open to anyone who reaches
+  the server. A handover records who asked for it and who cancelled it.
+- **A handler's token and a device's token are separate.** Neither works on the other's
+  routes.
+- **A handler learns nobody's name.** The alert it claims has its history without who
+  did what, and the handover it gets back from its result has no `requestedBy` or
+  `cancelledBy`. A handler may send what it reads to a model or anywhere else.
+- Still to do, as ADR 0028 says: a handler becomes an actor of its own kind, and its
+  token a credential in the `credentials` table instead of `HANDLER_TOKENS`. Until then
+  adding a plugin still takes a change to the server's configuration.

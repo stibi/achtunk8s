@@ -22,7 +22,7 @@ await runHandler({
   id: "echo",
   name: "Echo",
   version: "0.1.0",
-  token: process.env.ACHTUNG_HANDLER_TOKEN, // when the server sets HANDLER_TOKENS
+  token: process.env.ACHTUNG_HANDLER_TOKEN, // its entry in the server's HANDLER_TOKENS
   actions: [
     {
       id: "echo",
@@ -81,7 +81,7 @@ They are in the protocol page, and they matter more than the API:
   put them on a command line. In a prompt, pass them as data under a fixed instruction.
 - **Bound an agent by its credentials and its network, not by its prompt**: read-only
   credentials, and no way to reach the Achtung server itself.
-- **Your result is shown to everyone who can open the alert.** No secrets in it.
+- **Your result is shown to everyone signed in to the server.** No secrets in it.
 
 ## Try it without a server
 
