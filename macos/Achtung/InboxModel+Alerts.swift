@@ -48,7 +48,8 @@ extension InboxModel {
     }
 
     /// Sets the occurrence's reminder for `date`, replacing one it has (ADR 0025), and marks
-    /// it read: it can wait until then, when the server makes it unread again for everyone.
+    /// it read: it can wait until then, when the server makes it unread again for this
+    /// person (ADR 0028).
     /// Returns the occurrence with its reminder.
     func remind(_ occurrence: Occurrence, at date: Date) async -> Result<Occurrence, ServerError> {
         do throws(ServerError) {

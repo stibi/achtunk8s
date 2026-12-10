@@ -2,8 +2,8 @@ import { z } from "zod";
 import type { Api, Inbox } from "./api-contract.ts";
 import { errorBody } from "./api-schemas.ts";
 
-// Settings shared by every client (ADR 0011). There are no users (ADR 0002): anyone who
-// can reach the API can change them, as with silences.
+// Settings shared by everyone (ADR 0011): anyone signed in can change them, as with
+// silences (ADR 0028); the audit log says who.
 
 const maxNameLength = 200;
 const maxNames = 200;
@@ -60,6 +60,14 @@ export function registerSettingsRoutes(api: Api, inbox: Inbox): void {
         response: { 200: ignoredAlertNamesBody, 400: errorBody },
       },
     },
-    async (request) => ({ names: await inbox.setIgnoredAlertNames(request.body.names) }),
+    async (request) => {
+      const names = await inbox.setIgnoredAlertNames(request.body.names);
+      // Not about an occurrence, so not in a history: the audit log says who (ADR 0028).
+      request.log.info(
+        { actor: request.viewer?.actor.id ?? null, names: names.length },
+        "ignored alert names changed",
+      );
+      return { names };
+    },
   );
 }

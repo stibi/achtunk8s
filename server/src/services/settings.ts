@@ -1,7 +1,7 @@
 import type { Database } from "../db/client.ts";
 import { listIgnoredAlertNames, replaceIgnoredAlertNames } from "../db/ignored-alert-names.ts";
 
-// Settings shared by every client (ADR 0011): there are no users (ADR 0002).
+// Settings shared by everyone (ADR 0011), not per person.
 
 /** The alert names the Home views leave out, sorted. */
 export async function getIgnoredAlertNames(db: Database): Promise<string[]> {

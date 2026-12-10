@@ -85,7 +85,7 @@ extension Components.Schemas.Event {
     var domain: OccurrenceEvent {
         OccurrenceEvent(
             id: id, kind: kind.domain, cause: cause?.domain, recordedAt: recordedAt,
-            remindAt: remindAt)
+            remindAt: remindAt, silencedUntil: silencedUntil, actor: actor?.value1.domain)
     }
 }
 
@@ -107,6 +107,8 @@ extension Components.Schemas.Event.KindPayload {
         case .reminded: .reminded
         case .reminderSet: .reminderSet
         case .reminderCancelled: .reminderCancelled
+        case .silenced: .silenced
+        case .silenceEnded: .silenceEnded
         }
     }
 }

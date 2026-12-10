@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildApp } from "../../src/http/app.ts";
 import { alertmanagerSource } from "../../src/sources/alertmanager/index.ts";
-import { unusedServices } from "../app.ts";
+import { unusedServices, unusedSignIn } from "../app.ts";
 
 // api/openapi.yaml is the client contract; the macOS client is generated from it. This
 // fails when the routes changed and the committed file was not regenerated. To update it:
@@ -12,6 +12,7 @@ describe("OpenAPI document", () => {
       logLevel: "silent",
       sources: [alertmanagerSource],
       services: unusedServices,
+      signIn: unusedSignIn,
       checkReady: async () => {},
     });
     await app.ready();

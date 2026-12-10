@@ -204,3 +204,13 @@ private let ready = "retry: 5000\nevent: ready\ndata: {}\n\n"
 
     #expect(updates == [.ready])
 }
+
+@Test func theStreamStopsWhenTheServerRefusesTheDevice() async {
+    let refused = server(401, "application/json", #"{"error":"Sign in to use this server"}"#)
+    var updates: [ChangeStreamUpdate] = []
+
+    await refused.followChanges(
+        sleep: { _ in Issue.record("it retried") }, { updates.append($0) })
+
+    #expect(updates == [.signedOut])
+}

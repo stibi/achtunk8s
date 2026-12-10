@@ -44,11 +44,13 @@ inbox ([below](#teams-notifications)).
   Every firing is kept, so you see how often an alert came back.
 - **New since you last looked.** Unread badges per channel, an "Unread only" view and
   Mark All as Read (⇧⌘K).
-- **Remind Me.** An alert that can wait comes back as unread when you say: this evening,
-  tomorrow morning, next week, or a date and time you pick.
+- **Remind Me.** An alert that can wait comes back as unread for you when you say: this
+  evening, tomorrow morning, next week, or a date and time you pick.
 - **The pod's CPU beside the alert.** An alert about a pod shows a graph of its CPU per
   container, with requests and limits, over the last 3 hours (or around a resolved alert),
   read from your Prometheus, Mimir, Thanos or VictoriaMetrics.
+- **Who did it.** Everyone signs in, and an alert's history names who silenced it, ended
+  its silence or set a reminder.
 - **Resends resurface.** An alert still firing after an hour comes back as *resent*,
   marked apart from new ones.
 - **Home:** every Alertmanager at a glance: open alerts by severity, silenced, inhibited,
@@ -76,8 +78,8 @@ inbox ([below](#teams-notifications)).
   Me and moving through Live; ⌥? lists them all.
 - **Zero setup per channel:** point an Alertmanager receiver at a new URL and the
   channel exists.
-- **Self-hosted, small and open source:** one container, one Postgres, no accounts. MIT
-  licensed.
+- **Self-hosted, small and open source:** one container, one Postgres, sign-in with
+  invite codes and no external service. MIT licensed.
 
 ## How it works
 
@@ -155,16 +157,38 @@ instead of the dot, and can notify again.
 Some alerts can wait, but shouldn't be forgotten. **Remind Me** (⇧⌘R in an alert's
 details, or a row's context menu) takes a time: later today, this evening, tomorrow
 morning, next week, or a date and time you pick. The alert is marked read and leaves the
-unread list. At that time the server makes it unread again, first in its lists, with a
-*Reminder* mark and a notification, whether it still fires or has resolved, and also when
-your Mac was asleep in between. Setting, cancelling and coming due are in the alert's
-history.
+unread list. At that time the server makes it unread again for you, first in your lists,
+with a *Reminder* mark and a notification, whether it still fires or has resolved, and
+also when your Mac was asleep in between. Setting, cancelling and coming due are in the
+alert's history.
 
 ![An alert after its reminder came due: unread again, a "Reminder" pill with the time in its header, and "Reminder set" and "Reminder" in its history](docs/media/reminded.png)
 
-There are no users, so a reminder is everyone's: it shows on the alert for all, resurfaces
-it for all, and anyone can change or cancel it
-([ADR 0025](docs/adr/0025-remind-me.md)).
+A reminder is yours: it resurfaces the alert and notifies on your devices only. Others see
+in the alert's history that you set one, and when it came due
+([ADR 0025](docs/adr/0025-remind-me.md), [ADR 0028](docs/adr/0028-users-and-sign-in.md)).
+
+## Who did it, and signing in
+
+![An alert's history in the macOS app: fired, resent, then "Silenced" until a time, "By Alex Example"](docs/media/who-did-it.png)
+
+Everyone signs in, so the inbox knows who did what. An alert's history says who silenced
+it, ended its silence, or set a reminder; the Alertmanager silence names the person too.
+What a notification did (fired, resolved, resent) stays the source's.
+
+![The sign-in screen: the server's address, an invite code and your name](docs/media/sign-in.png)
+
+The identity lives on the server, not on the Mac, so other clients can sign in the same
+way later. A device joins with a one-time invite code: the first comes from the server's
+command line, and after that anyone signed in makes one in Settings › Account, for a
+colleague or for another device of their own. The server gives the device a token and
+keeps only its hash. Your macOS account's name only prefills your display name.
+
+![Settings › Account: your name, this Mac, your other devices with Revoke, invite codes, and Sign Out](docs/media/account.png)
+
+Settings › Account lists your devices, signs one out (a lost Mac, say), and makes invite
+codes. Single sign-on through OIDC comes later, as a second way to the same accounts
+([ADR 0028](docs/adr/0028-users-and-sign-in.md)).
 
 ## Unread, Live and the timeline
 
@@ -452,11 +476,12 @@ pnpm --dir server run notify:preview --config notifications.json --format paymen
 - **Investigate with an agent** (planned). One button in an alert's detail that hands
   the alert to a coding agent, which investigates read-only and posts its findings back
   to the alert. It builds on the change stream and on today's Copy for Agent.
-- **Acknowledgement** (planned): mark an alert as being worked on, for everyone.
-- **Users and collaboration** (future direction). Sign-in through OIDC, notes on an
-  alert, comments on alerts and events in Live, perhaps very light messaging. Today
-  there are no users or sign-in by design
-  ([ADR 0002](docs/adr/0002-no-authentication.md)), so this needs a new decision first.
+- **Acknowledgement** (planned): mark an alert as being worked on, by whom.
+- **Sign-in through OIDC** (next): your identity provider as a second way to sign in,
+  to the same accounts.
+- **Collaboration** (future direction): read state across your devices, assigning an
+  alert, notes on an alert, comments on alerts and events in Live, perhaps very light
+  messaging. Each builds on the accounts above.
 - **More sources** beyond Alertmanager, such as Grafana, Uptime Kuma or cron and backup
   jobs.
 
@@ -484,9 +509,31 @@ docker run -p 8080:8080 \
 | `NOTIFICATION_DESTINATIONS` | Optional JSON: destination name → `{ "kind": "teams-webhook", "url" }`, a Teams Workflows webhook. The URL is a credential, so set it from a secret. |
 | `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
 | `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU graph in an alert about a pod. Holds credentials, so set it from a secret. |
+| `AUTH_REQUIRED` | Default `true`: the app's API needs a signed-in device. `false` only while moving an existing server to sign-in: devices that aren't signed in are served too. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Defaults `0.0.0.0`, `8080`. |
 
 `/healthz` and `/readyz` are the liveness and readiness probes.
+
+**The first sign-in.** Make an invite code in the server's container and enter it in the
+app (Settings › Account, or the sign-in screen):
+
+```bash
+kubectl exec deploy/achtung -- node src/admin.ts invite   # a one-time code, valid 24 hours
+kubectl exec deploy/achtung -- node src/admin.ts list     # people, their devices, pending invites
+kubectl exec deploy/achtung -- node src/admin.ts revoke 3 # sign device 3 out
+```
+
+After that, anyone signed in invites the next person from the app.
+
+**Upgrading a server from before sign-in.** Apps that don't sign in yet would be locked
+out by the default, so in this order:
+
+1. Make sure every Mac runs an app with sign-in (it updates itself; Settings › Account
+   exists).
+2. Deploy the new server with `AUTH_REQUIRED=false`. Everything works as before.
+3. Make an invite (above) and sign in on each Mac in Settings › Account; signed-in people
+   invite the rest. `node src/admin.ts list` shows who has.
+4. Remove `AUTH_REQUIRED`, so sign-in is required, and deploy again.
 
 **Alertmanager.** Add a webhook receiver per channel. The URL names the instance and the
 channel (lowercase letters, digits and dashes):
@@ -528,11 +575,13 @@ runs it against a fake server with made-up alerts.
 
 ### Security model
 
-Today there is **no authentication and no users**
-([ADR 0002](docs/adr/0002-no-authentication.md)). Anyone who can reach an instance sees
-every alert, and anyone who can reach the ingest endpoints can post alerts. **Don't
-expose it to the internet unprotected.** Restrict the ingress to your network or VPN, or
-put an authenticating proxy (oauth2-proxy, basic auth) in front of it.
+The app's API needs a signed-in device: each device has its own token, which the server
+keeps only as a hash and which can be revoked
+([ADR 0028](docs/adr/0028-users-and-sign-in.md)). Everyone signed in can do everything;
+there are no roles. **The ingest endpoints have no authentication**: anyone who can reach
+them can post alerts. Tokens travel in a header, so use TLS where the network between the
+app and the server isn't yours. **Don't expose the server to the internet unprotected.**
+Keep the ingress on your network or VPN, or behind an authenticating proxy.
 
 ## Non-goals
 

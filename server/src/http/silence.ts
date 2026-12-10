@@ -62,7 +62,11 @@ export function registerSilenceRoutes(api: Api, inbox: Inbox): void {
     },
     async (request, reply) =>
       answer(
-        await inbox.silenceOccurrence(request.params.id, request.body.durationSeconds),
+        await inbox.silenceOccurrence(
+          request.viewer,
+          request.params.id,
+          request.body.durationSeconds,
+        ),
         request,
         reply,
       ),
@@ -92,7 +96,7 @@ export function registerSilenceRoutes(api: Api, inbox: Inbox): void {
       },
     },
     async (request, reply) =>
-      answer(await inbox.unsilenceOccurrence(request.params.id), request, reply),
+      answer(await inbox.unsilenceOccurrence(request.viewer, request.params.id), request, reply),
   );
 
   registerAlertsSilenceRoute(api, inbox);
@@ -118,12 +122,12 @@ function registerAlertsSilenceRoute(api: Api, inbox: Inbox): void {
       },
     },
     async (request, reply) => {
-      const { fingerprints, durationSeconds: seconds } = request.body;
-      const result = await inbox.silenceAlertmanagerAlerts(
-        request.params.instance,
+      const { fingerprints, durationSeconds } = request.body;
+      const result = await inbox.silenceAlertmanagerAlerts(request.viewer, {
+        instance: request.params.instance,
         fingerprints,
-        seconds,
-      );
+        durationSeconds,
+      });
       switch (result.kind) {
         case "silenced":
           return {

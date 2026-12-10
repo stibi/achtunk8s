@@ -35,7 +35,7 @@ final class IgnoredAlertsModel {
 
     init(baseURL: URL) {
         self.baseURL = baseURL
-        server = AchtungServer(baseURL: baseURL)
+        server = .signedIn(at: baseURL)
     }
 
     /// Reads the list again, after any change still under way, so an older answer never

@@ -1,6 +1,7 @@
 # 0025: Remind me about an alert
 
-- Status: accepted
+- Status: accepted; changed by [ADR 0028](0028-users-and-sign-in.md): reminders are
+  personal, and resurface the alert for their owner only
 - Date: 2026-11-15
 
 ## Context

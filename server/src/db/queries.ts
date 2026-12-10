@@ -4,7 +4,6 @@ import {
   count,
   desc,
   eq,
-  getTableColumns,
   gt,
   inArray,
   isNotNull,
@@ -17,11 +16,12 @@ import {
 import { z } from "zod";
 import type { AlertState } from "../domain/alert.ts";
 import type { ChannelRef, ChannelSlug, InstanceName } from "../domain/channel.ts";
-import type { ChangeKind, EventKind, Occurrence, OccurrenceEvent } from "../domain/occurrence.ts";
+import type { ChangeKind, EventKind, Occurrence } from "../domain/occurrence.ts";
 import type { OccurrenceSearch } from "../domain/search.ts";
 import type { Database, Transaction } from "./client.ts";
-import { channels, events, occurrences, reminders } from "./schema.ts";
+import { channels, events, occurrences } from "./schema.ts";
 import { searchCondition } from "./search.ts";
+import { liftedFor, mergePage, occurrenceColumns, type ViewerId } from "./viewer.ts";
 
 // Mirrors services/inbox.ts OccurrenceFilter structurally; db/ can't import services.
 interface OccurrenceFilter {
@@ -37,13 +37,6 @@ const labelSet = z.record(z.string(), z.string());
 const links = z.array(
   z.object({ kind: z.enum(["source", "runbook", "dashboard"]), url: z.string() }),
 );
-
-const occurrenceColumns = {
-  ...getTableColumns(occurrences),
-  instance: channels.instance,
-  channel: channels.slug,
-  remindAt: reminders.remindAt,
-};
 
 type OccurrenceRow = Awaited<ReturnType<typeof selectOccurrences>>[number];
 
@@ -73,33 +66,24 @@ function stateOf(id: number, status: AlertState["status"], endsAt: Date | null):
 
 // Only recordEvent writes the column, and only with news (ADR 0025).
 function changeKindOf(id: number, kind: EventKind): ChangeKind {
-  if (kind === "reminder_set" || kind === "reminder_cancelled") {
+  if (
+    kind === "reminder_set" ||
+    kind === "reminder_cancelled" ||
+    kind === "silenced" ||
+    kind === "silence_ended"
+  ) {
     throw new Error(`Occurrence ${id} has ${kind} as its last event, which isn't news`);
   }
   return kind;
 }
 
-function selectOccurrences(db: Database, where: SQL | undefined) {
+/** Occurrences as `viewer` sees them (db/viewer.ts): every read goes through here. */
+function selectOccurrences(db: Database, where: SQL | undefined, viewer: ViewerId) {
   return db
-    .select(occurrenceColumns)
+    .select(occurrenceColumns(viewer))
     .from(occurrences)
     .innerJoin(channels, eq(channels.id, occurrences.channelId))
-    .leftJoin(reminders, eq(reminders.occurrenceId, occurrences.id))
     .where(where);
-}
-
-export function listChannelOverviews(db: Database) {
-  return db
-    .select({
-      instance: channels.instance,
-      slug: channels.slug,
-      firing: count(sql`case when ${occurrences.status} = 'firing' then 1 end`),
-      lastEventAt: max(occurrences.lastEventAt),
-    })
-    .from(channels)
-    .leftJoin(occurrences, eq(occurrences.channelId, channels.id))
-    .groupBy(channels.id)
-    .orderBy(asc(channels.instance), asc(channels.slug));
 }
 
 export async function findChannelId(
@@ -130,54 +114,54 @@ export async function findInstancesWithChannel(
   return rows.map((row) => row.instance as InstanceName);
 }
 
-/** Newest change first; `channelId` null lists every channel. */
+/**
+ * Newest change for the viewer first; `channelId` null lists every channel. The shared
+ * index range, plus the occurrences the viewer's reminders lifted, merged (db/viewer.ts).
+ */
 export async function listOccurrences(
   db: Database,
   channelId: number | null,
   { status, after, limit, search }: OccurrenceFilter,
+  viewer: ViewerId,
 ): Promise<Occurrence[]> {
-  const rows = await selectOccurrences(
-    db,
-    and(
-      channelId === null ? undefined : eq(occurrences.channelId, channelId),
-      status === null ? undefined : eq(occurrences.status, status),
-      searchCondition(search),
-      after === null
-        ? undefined
-        : sql`(${occurrences.lastEventAt}, ${occurrences.id}) < (${after.lastEventAt}, ${after.id})`,
-    ),
-  )
-    .orderBy(desc(occurrences.lastEventAt), desc(occurrences.id))
-    .limit(limit);
-  return rows.map(toOccurrence);
+  const lifted = await liftedFor(db, viewer);
+  const filters = and(
+    channelId === null ? undefined : eq(occurrences.channelId, channelId),
+    status === null ? undefined : eq(occurrences.status, status),
+    searchCondition(search),
+  );
+  const below =
+    after === null
+      ? undefined
+      : sql`(${occurrences.lastEventAt}, ${occurrences.id}) < (${after.lastEventAt}, ${after.id})`;
+  const [range, liftedRows] = await Promise.all([
+    selectOccurrences(db, and(filters, below), viewer)
+      .orderBy(desc(occurrences.lastEventAt), desc(occurrences.id))
+      .limit(limit + lifted.length),
+    lifted.length === 0
+      ? []
+      : selectOccurrences(
+          db,
+          and(
+            filters,
+            inArray(
+              occurrences.id,
+              lifted.map((occurrence) => occurrence.id),
+            ),
+          ),
+          viewer,
+        ),
+  ]);
+  return mergePage(range, liftedRows, after, limit).map(toOccurrence);
 }
 
-export async function findOccurrence(db: Database, id: number): Promise<Occurrence | null> {
-  const [row] = await selectOccurrences(db, eq(occurrences.id, id));
+export async function findOccurrence(
+  db: Database,
+  id: number,
+  viewer: ViewerId,
+): Promise<Occurrence | null> {
+  const [row] = await selectOccurrences(db, eq(occurrences.id, id), viewer);
   return row === undefined ? null : toOccurrence(row);
-}
-
-export async function listEvents(db: Database, occurrenceId: number): Promise<OccurrenceEvent[]> {
-  const rows = await db
-    .select({
-      id: events.id,
-      kind: events.kind,
-      cause: events.cause,
-      recordedAt: events.recordedAt,
-      remindAt: events.remindAt,
-    })
-    .from(events)
-    .where(eq(events.occurrenceId, occurrenceId))
-    .orderBy(asc(events.id));
-  return rows.map(({ kind, remindAt, ...event }) => {
-    if (kind === "reminder_set") {
-      if (remindAt === null) {
-        throw new Error(`Event ${event.id} sets a reminder without a time, despite the check`);
-      }
-      return { ...event, kind, remindAt };
-    }
-    return { ...event, kind, remindAt: null };
-  });
 }
 
 /** Other occurrences of the same alert (same identity, different start), newest first. */
@@ -185,6 +169,7 @@ export async function listOtherOccurrences(
   db: Database,
   occurrence: Occurrence,
   limit: number,
+  viewer: ViewerId,
 ): Promise<Occurrence[]> {
   const rows = await selectOccurrences(
     db,
@@ -195,6 +180,7 @@ export async function listOtherOccurrences(
       eq(occurrences.sourceKey, occurrence.sourceKey),
       ne(occurrences.id, occurrence.id),
     ),
+    viewer,
   )
     .orderBy(desc(occurrences.startsAt))
     .limit(limit);
@@ -202,8 +188,8 @@ export async function listOtherOccurrences(
 }
 
 /** Every firing occurrence, the longest firing first. */
-export async function listFiringOccurrences(db: Database): Promise<Occurrence[]> {
-  const rows = await selectOccurrences(db, eq(occurrences.status, "firing")).orderBy(
+export async function listFiringOccurrences(db: Database, viewer: ViewerId): Promise<Occurrence[]> {
+  const rows = await selectOccurrences(db, eq(occurrences.status, "firing"), viewer).orderBy(
     asc(occurrences.startsAt),
     asc(occurrences.id),
   );
@@ -301,6 +287,7 @@ export async function listReceivers(
 export async function listNoisiestAlerts(
   db: Database,
   { since, minEvents, limit }: { since: Date; minEvents: number; limit: number },
+  viewer: ViewerId,
 ): Promise<{ occurrence: Occurrence; events: number }[]> {
   const identity = [occurrences.channelId, occurrences.source, occurrences.sourceKey] as const;
   const noisiest = await db
@@ -327,10 +314,9 @@ export async function listNoisiestAlerts(
   }
   // The newest occurrence of each, through the identity index's leading columns.
   const newest = await db
-    .selectDistinctOn([...identity], occurrenceColumns)
+    .selectDistinctOn([...identity], occurrenceColumns(viewer))
     .from(occurrences)
     .innerJoin(channels, eq(channels.id, occurrences.channelId))
-    .leftJoin(reminders, eq(reminders.occurrenceId, occurrences.id))
     .where(
       sql`(${occurrences.channelId}, ${occurrences.source}, ${occurrences.sourceKey}) in (${sql.join(
         noisiest.map((alert) => sql`(${alert.channelId}, ${alert.source}, ${alert.sourceKey})`),

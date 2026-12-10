@@ -12,6 +12,7 @@ import {
   listOccurrencesChangedSince,
   listReceivers,
 } from "../db/queries.ts";
+import type { Viewer } from "../domain/identity.ts";
 import type { Occurrence } from "../domain/occurrence.ts";
 import {
   type AlertCounts,
@@ -125,8 +126,10 @@ export async function getHome(
   silences: Silences,
   alerts: AlertmanagerAlerts,
   heartbeats: IrmHeartbeats,
+  viewer: Viewer,
   now: Date,
 ): Promise<Home> {
+  const viewerId = viewer?.actor.id ?? null;
   const reads = alerts.readAll();
   const [readings, irm, ignored, changed, activeSilences, firing, receivers, noisiest] =
     await Promise.all([
@@ -143,13 +146,17 @@ export async function getHome(
         ),
       ),
       silences.listActive(),
-      listFiringOccurrences(db).then((occurrences) => silences.annotate(occurrences)),
+      listFiringOccurrences(db, viewerId).then((occurrences) => silences.annotate(occurrences)),
       listReceivers(db),
-      listNoisiestAlerts(db, {
-        since: new Date(now.getTime() - noisyWindowMs),
-        minEvents: noisyFromEvents,
-        limit: shown,
-      }).then((noisy) => withSilences(silences, noisy)),
+      listNoisiestAlerts(
+        db,
+        {
+          since: new Date(now.getTime() - noisyWindowMs),
+          minEvents: noisyFromEvents,
+          limit: shown,
+        },
+        viewerId,
+      ).then((noisy) => withSilences(silences, noisy)),
     ]);
   return {
     alertmanagers: readings.map(({ instance, reading }) =>

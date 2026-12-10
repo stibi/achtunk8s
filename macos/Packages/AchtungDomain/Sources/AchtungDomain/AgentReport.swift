@@ -46,6 +46,9 @@ public enum AgentReport {
             let lines = events.map { event in
                 "- \(iso(event.recordedAt)) \(event.kind.rawValue)"
                     + (event.remindAt.map { " for \(iso($0))" } ?? "")
+                    + (event.silencedUntil.map { " until \(iso($0))" } ?? "")
+                    + (event.actor.map { (event.kind == .reminded ? " for " : " by ") + $0.name }
+                        ?? "")
                     + (event.cause == .vanished
                         ? " (gone from Alertmanager: Achtung resolved it itself, Alertmanager "
                             + "never sent the resolve)" : "")

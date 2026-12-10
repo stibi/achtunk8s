@@ -195,6 +195,9 @@ const envSchema = z
     NOTIFICATION_DESTINATIONS: json(z.record(idSchema, destinationSchema)).optional(),
     // {"formats": {…}, "routes": […]}: which alerts go where, and how they read. Not secret.
     NOTIFICATIONS: json(notificationsSchema).optional(),
+    // Whether every client route needs a signed-in device (ADR 0028). false only while
+    // moving a deployment to sign-in: requests without a token are served anonymously.
+    AUTH_REQUIRED: z.stringbool().default(true),
   })
   .refine((env) => (env.IRM_API_URL === undefined) === (env.IRM_API_TOKEN === undefined), {
     message: "IRM_API_URL and IRM_API_TOKEN go together",
@@ -256,6 +259,8 @@ export interface Config {
     readonly formats: ReadonlyMap<string, z.output<typeof formatSchema>>;
     readonly routes: readonly z.output<typeof routeSchema>[];
   };
+  /** Whether client routes need a signed-in device (ADR 0028). */
+  readonly authRequired: boolean;
 }
 
 export function loadConfig(
@@ -295,6 +300,7 @@ export function loadConfig(
       formats: new Map(Object.entries(result.data.NOTIFICATIONS?.formats ?? {})),
       routes: result.data.NOTIFICATIONS?.routes ?? [],
     },
+    authRequired: result.data.AUTH_REQUIRED,
   };
 }
 

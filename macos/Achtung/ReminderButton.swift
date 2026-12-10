@@ -73,8 +73,8 @@ struct ReminderButton: View {
             .shortcut(.remindMe, isActive: hasShortcut)
             .disabled(isBusy)
             .help(
-                "Bring this alert back as unread at a time you choose, for everyone using this "
-                    + "server" + (hasShortcut ? " (\(Shortcut.remindMe.symbols))" : "")
+                "Bring this alert back as unread for you at a time you choose"
+                    + (hasShortcut ? " (\(Shortcut.remindMe.symbols))" : "")
             )
             .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
                 ReminderChooser(
@@ -120,7 +120,7 @@ private struct ReminderChooser: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(pending.map { "Reminder set for \(reminderTime($0))" } ?? "Remind Me")
                     .font(.headline)
-                Text("The alert comes back as unread then, for everyone using this server.")
+                Text("The alert comes back as unread for you then. Others see it in its history.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -234,7 +234,7 @@ struct ReminderPill: View {
             .padding(.vertical, 2)
             .foregroundStyle(.secondary)
             .background(.quaternary, in: Capsule())
-            .help("Comes back as unread then, for everyone using this server")
+            .help("Comes back as unread for you then")
     }
 }
 

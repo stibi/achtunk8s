@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/main.ts",
     "dev": "node --watch src/main.ts",
+    "admin": "node src/admin.ts",
     "check": "pnpm run typecheck && pnpm run lint && pnpm run arch && pnpm run migrations && pnpm run deadcode && pnpm run dupes && pnpm run test",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",

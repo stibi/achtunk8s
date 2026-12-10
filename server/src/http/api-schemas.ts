@@ -12,10 +12,21 @@ import type { ChannelOverview, OccurrenceDetail } from "../services/inbox.ts";
 export const timestamp = z.iso.datetime({ offset: true });
 export const labelSet = z.record(z.string(), z.string());
 const changeKind = z.enum(["fired", "resolved", "reopened", "resent", "reminded"]);
-const eventKind = z.enum([...changeKind.options, "reminder_set", "reminder_cancelled"]);
+const eventKind = z.enum([
+  ...changeKind.options,
+  "reminder_set",
+  "reminder_cancelled",
+  "silenced",
+  "silence_ended",
+]);
 export const severity = z.enum(["critical", "warning", "info", "unknown"]);
 
 export const errorBody = z.object({ error: z.string() }).meta({ id: "Error" });
+
+export const actorBody = z
+  .object({ id: z.int().positive(), name: z.string() })
+  .describe("A person, as shown next to what they did")
+  .meta({ id: "Actor" });
 
 export const channelBody = z
   .object({
@@ -45,17 +56,19 @@ export const occurrenceBody = z
     firstReceivedAt: timestamp,
     lastReceivedAt: timestamp,
     lastEventAt: timestamp.describe(
-      "Last time it fired, resolved, reopened or was resent (at most hourly, while firing)",
+      "Last time it fired, resolved, reopened or was resent (at most hourly, while firing), " +
+        "or, for you only, when your reminder on it came due (ADR 0028). Lists are in this order",
     ),
     lastEventKind: changeKind.describe(
       "What happened at lastEventAt; resent: Alertmanager repeated an alert that is still firing; " +
-        "reminded: a reminder set on it came due (ADR 0025)",
+        "reminded: a reminder set on it came due (ADR 0025): yours, or an everyone's one (ADR 0028)",
     ),
     notificationCount: z.int().positive(),
     remindAt: timestamp
       .nullable()
       .describe(
-        "When the reminder set on it comes due and resurfaces it; null when none is pending (ADR 0025)",
+        "When your reminder on it (or an everyone's one, the earlier) comes due and resurfaces it; " +
+          "null when none is pending (ADR 0025, ADR 0028)",
       ),
     silencedUntil: timestamp
       .nullable()
@@ -69,8 +82,9 @@ const eventBody = z
   .object({
     id: z.int().positive(),
     kind: eventKind.describe(
-      "reminder_set and reminder_cancelled don't move the occurrence's lastEventAt; " +
-        "reminded, when the reminder came due, does (ADR 0025)",
+      "reminder_set, reminder_cancelled, silenced and silence_ended don't move the occurrence's " +
+        "lastEventAt; reminded, when the reminder came due, does (ADR 0025). silenced and " +
+        "silence_ended: silenced, or its own silence ended, through Achtung (ADR 0028)",
     ),
     cause: z
       .enum(["vanished"])
@@ -83,6 +97,15 @@ const eventBody = z
     remindAt: timestamp
       .nullable()
       .describe("The time a reminder_set event set the reminder for; null for any other kind"),
+    silencedUntil: timestamp
+      .nullable()
+      .describe("When a silenced event's silence ends; null for any other kind"),
+    actor: actorBody
+      .nullable()
+      .describe(
+        "Who did it (ADR 0028). Null: a notification or Achtung itself caused it, or it was " +
+          "done before sign-in, or without signing in while that was optional",
+      ),
   })
   .meta({ id: "Event" });
 
@@ -142,6 +165,7 @@ function toEventBody(event: OccurrenceEvent): z.infer<typeof eventBody> {
     ...event,
     recordedAt: event.recordedAt.toISOString(),
     remindAt: event.remindAt?.toISOString() ?? null,
+    silencedUntil: event.silencedUntil?.toISOString() ?? null,
   };
 }
 

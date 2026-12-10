@@ -13,4 +13,7 @@ public enum ServerError: Error, Equatable, Sendable {
     case silenceFailed(String)
     /// 502 on a graph: the instance's metrics backend was unreachable or refused the query.
     case metricsFailed(String)
+    /// 401: the server needs this device signed in, or no longer accepts its token
+    /// (ADR 0028). Sign in again; retrying won't help.
+    case signedOut(String)
 }

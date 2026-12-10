@@ -42,8 +42,18 @@ const features = [
     shot: "remind-me",
     alt: "The Remind Me popover on an alert: tomorrow morning and next week with the time each means, and a date and time to pick.",
     body: [
-      "Some alerts can wait, but shouldn't be forgotten. Remind Me (⇧⌘R) takes a time: this evening, tomorrow morning, next week, or a date and time you pick. The alert leaves the unread list, and comes back as unread at that time, with a notification, whether it still fires or has resolved.",
-      "The server keeps the reminder, so it holds while your Mac sleeps, and it is in the alert's history. There are no users: a reminder is everyone's.",
+      "Some alerts can wait, but shouldn't be forgotten. Remind Me (⇧⌘R) takes a time: this evening, tomorrow morning, next week, or a date and time you pick. The alert leaves the unread list, and comes back as unread for you at that time, with a notification, whether it still fires or has resolved.",
+      "The server keeps the reminder, so it holds while your Mac sleeps. It is yours: others only see in the alert's history that you set one.",
+    ],
+  },
+  {
+    id: "who",
+    title: "Who did it",
+    shot: "who-did-it",
+    alt: "An alert's history in the macOS app: fired, resent, then silenced until a time, by Alex Example.",
+    body: [
+      "Everyone signs in, so an alert's history says who silenced it, ended its silence or set a reminder, and the Alertmanager silence names the person too.",
+      "A device joins with a one-time invite code, from a colleague who is signed in or from the server's command line. The server keeps each device's sign-in apart, so a lost Mac is signed out on its own. No external service is needed; sign-in through your identity provider comes later.",
     ],
   },
   {
@@ -362,12 +372,13 @@ const lifecycle = [
         </article>
 
         <article class="how-card">
-          <h3>No accounts, by design</h3>
+          <h3>Sign-in with invite codes</h3>
           <p>
-            There are no users and no login. Everyone who can reach the server sees every alert, so keep it inside your
-            network or VPN, or behind an authenticating proxy.
+            The identity lives on the server, so any client can sign in over plain HTTP. Each device gets its own token,
+            which the server keeps only as a hash and can revoke. The first invite comes from the server's command line;
+            after that, people invite each other. No roles: everyone signed in can do everything.
           </p>
-          <p class="more"><a href={adr("0002", "no-authentication")}>ADR 0002: no authentication</a></p>
+          <p class="more"><a href={adr("0028", "users-and-sign-in")}>ADR 0028: users and sign-in</a></p>
         </article>
       </div>
     </div>
@@ -406,12 +417,19 @@ const lifecycle = [
           </p>
         </li>
         <li class="roadmap-item">
+          <span class="status planned">Next</span>
+          <h3>Sign in with your identity provider</h3>
+          <p>
+            OIDC as a second way to sign in, to the same accounts as invite codes, so a team signs in the way it does
+            everywhere else.
+          </p>
+        </li>
+        <li class="roadmap-item">
           <span class="status future">Future</span>
           <h3>Teams working on alerts together</h3>
           <p>
-            Today there are no users and no sign-in: everyone who can reach the server sees the same inbox. Later, people
-            could sign in with your identity provider over OIDC and work on alerts together: notes on an alert, comments on
-            alerts and events in Live, maybe light messaging. That replaces the no-users decision, so it starts with a new ADR.
+            Now that people sign in: read state that follows you across your devices, assigning an alert, notes on an
+            alert, comments on alerts and events in Live, maybe light messaging.
           </p>
         </li>
       </ol>
@@ -438,7 +456,8 @@ docker build -t achtung .
 docker run -p 8080:8080 \
   -e DATABASE_URL=postgres://achtung@db.example.internal:5432/achtung \
   -e PGPASSWORD=… \
-  achtung</code></pre>
+  achtung
+docker exec &lt;container&gt; node src/admin.ts invite   # the first invite code</code></pre>
         </li>
         <li class="step">
           <h3>Point Alertmanager at it</h3>
@@ -471,7 +490,8 @@ docker run -p 8080:8080 \
             Needs macOS 27. <a href={site.download}>Download the latest build</a>, unzip it and drag
             <code>Achtung.app</code> into Applications. It isn't signed with an Apple Developer ID, so macOS refuses the
             first launch: choose Open Anyway in System Settings → Privacy &amp; Security and enter an administrator
-            password, or clear the download mark in Terminal. Then set the server address in Settings.
+            password, or clear the download mark in Terminal. Then set the server address in Settings, and sign in with an
+            invite code: the first one comes from <code>node src/admin.ts invite</code> in the server's container.
           </p>
           <pre><code>xattr -dr com.apple.quarantine /Applications/Achtung.app</code></pre>
           <p>
@@ -483,8 +503,9 @@ docker run -p 8080:8080 \
       </ol>
       <aside class="callout" aria-label="Security">
         <p>
-          <strong>Keep it private.</strong> {site.name} has no login. Anyone who can reach the server sees every alert and
-          can post new ones. Restrict the ingress to your network or VPN, or put an authenticating proxy in front of it.
+          <strong>Keep it private.</strong> The app signs in, but the webhook endpoints don't: anyone who can reach them
+          can post alerts. Restrict the ingress to your network or VPN, or put an authenticating proxy in front of it, and
+          use TLS where the network between the app and the server isn't yours.
         </p>
       </aside>
       <div class="actions center">

@@ -112,10 +112,11 @@ module.exports = {
       name: "main-is-composition-root",
       severity: "error",
       comment:
-        "src/main.ts wires the application together and nothing may import it. Move the " +
-        "shared code into its layer and import it from there.",
+        "src/main.ts (the server) and src/admin.ts (its command line) wire the application " +
+        "together and nothing may import them. Move the shared code into its layer and " +
+        "import it from there.",
       from: {},
-      to: { path: "^src/main\\.ts$" },
+      to: { path: "^src/(main|admin)\\.ts$" },
     },
     {
       name: "no-circular",
@@ -131,7 +132,7 @@ module.exports = {
       severity: "error",
       comment:
         "This module is not imported by anything. Delete it, or wire it in where it belongs.",
-      from: { orphan: true, pathNot: ["^src/main\\.ts$", "\\.d\\.ts$"] },
+      from: { orphan: true, pathNot: ["^src/(main|admin)\\.ts$", "\\.d\\.ts$"] },
       to: {},
     },
     {

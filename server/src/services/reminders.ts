@@ -1,6 +1,7 @@
 import type { Database } from "../db/client.ts";
 import { findOccurrence } from "../db/queries.ts";
 import { cancelReminder, remindOneDue, setReminder } from "../db/reminders.ts";
+import type { Viewer } from "../domain/identity.ts";
 import { reminderProblem } from "../domain/reminder.ts";
 import type { SilencedOccurrence } from "../domain/silence.ts";
 import type { Silences } from "./silences.ts";
@@ -18,6 +19,7 @@ export type ReminderResult =
 export async function setOccurrenceReminder(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   id: number,
   remindAt: Date,
   now: Date,
@@ -26,23 +28,32 @@ export async function setOccurrenceReminder(
   if (problem !== null) {
     return { kind: "invalid", reason: problem };
   }
-  const found = await db.transaction((tx) => setReminder(tx, id, remindAt, now));
-  return found ? answer(db, silences, id) : { kind: "not-found" };
+  const found = await db.transaction((tx) =>
+    setReminder(tx, id, remindAt, now, viewer?.actor.id ?? null),
+  );
+  return found ? answer(db, silences, viewer, id) : { kind: "not-found" };
 }
 
 /** Cancels the occurrence's reminder, if it has one, and returns the occurrence. */
 export async function cancelOccurrenceReminder(
   db: Database,
   silences: Silences,
+  viewer: Viewer,
   id: number,
   now: Date,
 ): Promise<ReminderResult> {
-  await db.transaction((tx) => cancelReminder(tx, id, now));
-  return answer(db, silences, id);
+  await db.transaction((tx) => cancelReminder(tx, id, now, viewer?.actor.id ?? null));
+  return answer(db, silences, viewer, id);
 }
 
-async function answer(db: Database, silences: Silences, id: number): Promise<ReminderResult> {
-  const occurrence = await findOccurrence(db, id);
+/** The occurrence as the viewer sees it now, with their reminder. */
+async function answer(
+  db: Database,
+  silences: Silences,
+  viewer: Viewer,
+  id: number,
+): Promise<ReminderResult> {
+  const occurrence = await findOccurrence(db, id, viewer?.actor.id ?? null);
   const [annotated] = occurrence === null ? [] : await silences.annotate([occurrence]);
   return annotated === undefined
     ? { kind: "not-found" }

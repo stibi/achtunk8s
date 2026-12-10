@@ -1,6 +1,10 @@
 import type { Database } from "../db/client.ts";
+import type { Viewer } from "../domain/identity.ts";
 import type { NotificationRoute } from "../domain/notification-route.ts";
-import { silenceAlertmanagerAlerts } from "./alertmanager-silences.ts";
+import {
+  type AlertmanagerSilenceRequest,
+  silenceAlertmanagerAlerts,
+} from "./alertmanager-silences.ts";
 import type { ChangeKind, Changes } from "./changes.ts";
 import { type AlertmanagerAlerts, getHome, listAlertmanagerAlerts } from "./home.ts";
 import {
@@ -45,23 +49,24 @@ export function servicesFor(
     changes,
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
       changing("occurrences", ingestNotification(db, notification, monitors.routes)),
-    listChannels: () => listChannels(db),
+    // Reads are as `viewer` sees them, changes record who made them (ADR 0028).
+    listChannels: (viewer: Viewer) => listChannels(db, viewer),
     listChannelOccurrences: (
       ...args: DropFirst<DropFirst<Parameters<typeof listChannelOccurrences>>>
     ) => listChannelOccurrences(db, silences, ...args),
-    listOccurrences: (filter: Parameters<typeof listAllOccurrences>[2]) =>
-      listAllOccurrences(db, silences, filter),
-    getOccurrence: (id: number) => getOccurrence(db, silences, metrics, id),
+    listOccurrences: (viewer: Viewer, filter: Parameters<typeof listAllOccurrences>[3]) =>
+      listAllOccurrences(db, silences, viewer, filter),
+    getOccurrence: (viewer: Viewer, id: number) => getOccurrence(db, silences, metrics, viewer, id),
     getOccurrenceGraph: (id: number, panel: Parameters<typeof getOccurrenceGraph>[3]) =>
       getOccurrenceGraph(db, metrics, id, panel),
-    silenceOccurrence: (id: number, durationSeconds: number) =>
-      changing("silences", silenceOccurrence(db, silences, id, durationSeconds)),
-    unsilenceOccurrence: (id: number) =>
-      changing("silences", unsilenceOccurrence(db, silences, id)),
-    setOccurrenceReminder: (id: number, remindAt: Date) =>
-      changing("occurrences", setOccurrenceReminder(db, silences, id, remindAt, now())),
-    cancelOccurrenceReminder: (id: number) =>
-      changing("occurrences", cancelOccurrenceReminder(db, silences, id, now())),
+    silenceOccurrence: (viewer: Viewer, id: number, durationSeconds: number) =>
+      changing("silences", silenceOccurrence(db, silences, viewer, id, durationSeconds, now())),
+    unsilenceOccurrence: (viewer: Viewer, id: number) =>
+      changing("silences", unsilenceOccurrence(db, silences, viewer, id, now())),
+    setOccurrenceReminder: (viewer: Viewer, id: number, remindAt: Date) =>
+      changing("occurrences", setOccurrenceReminder(db, silences, viewer, id, remindAt, now())),
+    cancelOccurrenceReminder: (viewer: Viewer, id: number) =>
+      changing("occurrences", cancelOccurrenceReminder(db, silences, viewer, id, now())),
     /** The sweep main.ts runs. Published when a reminder came due: that is news. */
     remindDue: async () => {
       const reminded: number[] = [];
@@ -74,16 +79,12 @@ export function servicesFor(
         }
       }
     },
-    silenceAlertmanagerAlerts: (
-      instance: string,
-      fingerprints: readonly string[],
-      durationSeconds: number,
-    ) =>
+    silenceAlertmanagerAlerts: (viewer: Viewer, request: AlertmanagerSilenceRequest) =>
       changing(
         "silences",
-        silenceAlertmanagerAlerts(silences, alerts, instance, fingerprints, durationSeconds),
+        silenceAlertmanagerAlerts(db, { silences, alerts }, viewer, request, now()),
       ),
-    getHome: () => getHome(db, silences, alerts, heartbeats, now()),
+    getHome: (viewer: Viewer) => getHome(db, silences, alerts, heartbeats, viewer, now()),
     listAlertmanagerAlerts: (instance: string) =>
       listAlertmanagerAlerts(db, silences, alerts, instance),
     getIgnoredAlertNames: () => getIgnoredAlertNames(db),

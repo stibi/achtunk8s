@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   bigint,
   check,
   index,
@@ -43,6 +44,9 @@ export const eventKind = pgEnum("event_kind", [
   "reminder_set",
   "reminder_cancelled",
   "reminded",
+  // Silenced, or its own silence ended, through Achtung (ADR 0028). Not news.
+  "silenced",
+  "silence_ended",
 ]);
 // Why Achtung recorded an event itself, rather than because a notification said so.
 export const eventCause = pgEnum("event_cause", ["vanished"]);
@@ -121,41 +125,62 @@ export const events = pgTable(
     recordedAt: timestamptz().notNull(),
     // The time a `reminder_set` event set the reminder for (ADR 0025); null otherwise.
     remindAt: timestamptz(),
+    // When a `silenced` event's silence ends (ADR 0028); null otherwise.
+    silencedUntil: timestamptz(),
+    // Who did it (ADR 0028). Null: a notification or Achtung itself, or an action from
+    // before sign-in, or one anonymous while sign-in was optional.
+    actorId: integer().references((): AnyPgColumn => actors.id),
   },
   (table) => [
     index("events_occurrence_id").on(table.occurrenceId),
     // The home view counts the last day's events (noisiest alerts). Without it, every
     // refresh would scan the whole history, which only grows.
     index("events_recorded_at").on(table.recordedAt),
+    // What each person did, for their reminders that came due, which lift occurrences in
+    // their lists (ADR 0028). Only people's events: most have no actor.
+    index("events_actor")
+      .on(table.actorId, table.occurrenceId)
+      .where(sql`${table.actorId} is not null`),
     // Compared as text: a new enum value can't be used in the transaction that adds it,
     // and the migration that added `reminder_set` also adds this.
     check(
       "events_remind_at_matches_kind",
       sql`(${table.kind}::text = 'reminder_set') = (${table.remindAt} is not null)`,
     ),
+    check(
+      "events_silenced_until_matches_kind",
+      sql`(${table.kind}::text = 'silenced') = (${table.silencedUntil} is not null)`,
+    ),
   ],
 );
 
 /**
- * The reminder pending on an occurrence (ADR 0025): at `remindAt` the server records a
- * `reminded` event, which resurfaces it, and deletes the row. One per occurrence: setting
- * another replaces it. Shared by every client, as there are no users (ADR 0002).
+ * A reminder pending on an occurrence (ADR 0025): at `remindAt` the server records a
+ * `reminded` event, which resurfaces it, and deletes the row. Each belongs to the person
+ * who set it (ADR 0028), one per occurrence and person; setting another replaces it. One
+ * without an actor is everyone's: from before people existed, or set anonymously.
  */
 export const reminders = pgTable(
   "reminders",
   {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
     occurrenceId: bigint({ mode: "number" })
-      .primaryKey()
+      .notNull()
       .references(() => occurrences.id),
     remindAt: timestamptz().notNull(),
+    actorId: integer().references((): AnyPgColumn => actors.id),
   },
-  // The sweep finds the due ones by time.
-  (table) => [index("reminders_remind_at").on(table.remindAt)],
+  (table) => [
+    // The sweep finds the due ones by time.
+    index("reminders_remind_at").on(table.remindAt),
+    // Also at most one everyone's reminder per occurrence.
+    unique("reminders_occurrence_actor").on(table.occurrenceId, table.actorId).nullsNotDistinct(),
+  ],
 );
 
 /**
- * Alert names the Home views leave out (ADR 0011): one list shared by every client, as
- * there are no users (ADR 0002). Migration 0006 seeds it.
+ * Alert names the Home views leave out (ADR 0011): one list shared by everyone,
+ * not per person. Migration 0006 seeds it.
  */
 export const ignoredAlertNames = pgTable("ignored_alert_names", {
   // An alertname, matched exactly and case-sensitively.
@@ -201,5 +226,62 @@ export const deliveries = pgTable(
       "deliveries_finished_matches_status",
       sql`(${table.status} = 'pending') = (${table.finishedAt} is null)`,
     ),
+  ],
+);
+
+// Who can act (ADR 0028): a person now; the handlers of ADR 0022 are to be the next kind.
+// Sources and Achtung itself aren't actors: an event without one came from a
+// notification, or from Achtung.
+export const actorKind = pgEnum("actor_kind", ["human"]);
+
+export const actors = pgTable("actors", {
+  id: integer().primaryKey().generatedAlwaysAsIdentity(),
+  kind: actorKind().notNull(),
+  // What the person typed when they enrolled; shown next to what they did.
+  name: text().notNull(),
+  createdAt: timestamptz().notNull(),
+});
+
+/**
+ * One device's sign-in (ADR 0028): the SHA-256 of the token the server issued to it. Kept
+ * after it is revoked, for the record. OIDC will issue the same kind of token.
+ */
+export const credentials = pgTable(
+  "credentials",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    actorId: integer()
+      .notNull()
+      .references(() => actors.id),
+    // The device's name, as the client sent it at enrolment.
+    name: text().notNull(),
+    tokenHash: text().notNull().unique(),
+    createdAt: timestamptz().notNull(),
+    // Written at most once a minute, so a busy client doesn't write on every request.
+    lastUsedAt: timestamptz().notNull(),
+    revokedAt: timestamptz(),
+  },
+  (table) => [index("credentials_actor_id").on(table.actorId)],
+);
+
+/**
+ * A one-time code to enrol a device (ADR 0028): for a new person, or, with `actorId`, for
+ * another device of that person. Made by the server's CLI (`createdBy` null) or by a
+ * signed-in device, whose revocation voids its unused invites. Kept once used.
+ */
+export const invites = pgTable(
+  "invites",
+  {
+    id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    codeHash: text().notNull().unique(),
+    actorId: integer().references(() => actors.id),
+    createdBy: integer().references((): AnyPgColumn => credentials.id),
+    createdAt: timestamptz().notNull(),
+    expiresAt: timestamptz().notNull(),
+    usedAt: timestamptz(),
+    usedBy: integer().references(() => credentials.id),
+  },
+  (table) => [
+    check("invites_used_together", sql`(${table.usedAt} is null) = (${table.usedBy} is null)`),
   ],
 );

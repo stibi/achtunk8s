@@ -23,10 +23,12 @@ export function registerReminderRoutes(api: Api, inbox: Inbox): void {
         operationId: "setOccurrenceReminder",
         summary: "Remind about the occurrence at a time: it resurfaces then",
         description:
-          "Sets the occurrence's reminder, replacing one it has, and records a reminder_set event. " +
-          "At remindAt the server records a reminded event, which moves lastEventAt, so every client " +
-          "shows the occurrence as unread again and notifies, whatever its state by then. " +
-          "There are no users, so the reminder is everyone's (ADR 0002, ADR 0025). " +
+          "Sets your reminder on the occurrence, replacing yours, and records a reminder_set event " +
+          "that everyone sees in its history. At remindAt the server records a reminded event; for you " +
+          "the occurrence's lastEventAt becomes that time and lastEventKind reminded, so it is unread " +
+          "again and notifies, whatever its state by then. Others see no change (ADR 0028). Without a " +
+          "token, while sign-in is optional, the reminder is everyone's and resurfaces for all, as " +
+          "ADR 0025 had it; a person setting one takes an everyone's reminder over. " +
           "400: remindAt is not in the future, or over a year ahead.",
         params,
         body: reminderRequest,
@@ -35,7 +37,11 @@ export function registerReminderRoutes(api: Api, inbox: Inbox): void {
     },
     async (request, reply) =>
       answer(
-        await inbox.setOccurrenceReminder(request.params.id, new Date(request.body.remindAt)),
+        await inbox.setOccurrenceReminder(
+          request.viewer,
+          request.params.id,
+          new Date(request.body.remindAt),
+        ),
         reply,
       ),
   );
@@ -48,14 +54,14 @@ export function registerReminderRoutes(api: Api, inbox: Inbox): void {
         operationId: "cancelOccurrenceReminder",
         summary: "Cancel the occurrence's reminder",
         description:
-          "Cancels the reminder pending on the occurrence and records a reminder_cancelled event. " +
+          "Cancels your reminder on the occurrence, and an everyone's one, and records a reminder_cancelled event. " +
           "Cancelling when none is pending is not an error, and records nothing (ADR 0025).",
         params,
         response,
       },
     },
     async (request, reply) =>
-      answer(await inbox.cancelOccurrenceReminder(request.params.id), reply),
+      answer(await inbox.cancelOccurrenceReminder(request.viewer, request.params.id), reply),
   );
 }
 

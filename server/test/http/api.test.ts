@@ -166,6 +166,8 @@ describe("GET /api/occurrences/{id}", () => {
         cause: null,
         recordedAt: "2026-10-13T08:30:00.000Z",
         remindAt: null,
+        silencedUntil: null,
+        actor: null,
       },
       {
         id: expect.any(Number),
@@ -173,6 +175,8 @@ describe("GET /api/occurrences/{id}", () => {
         cause: null,
         recordedAt: "2026-10-13T08:45:00.000Z",
         remindAt: null,
+        silencedUntil: null,
+        actor: null,
       },
     ]);
     expect(body.otherOccurrences).toEqual([

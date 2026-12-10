@@ -14,6 +14,7 @@ describe("loadConfig", () => {
       irm: null,
       metrics: new Map(),
       notifications: { destinations: new Map(), formats: new Map(), routes: [] },
+      authRequired: true,
     });
   });
 

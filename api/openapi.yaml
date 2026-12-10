@@ -1,9 +1,17 @@
 openapi: 3.0.3
 info:
   title: Achtung
-  description: "Self-hosted alert inbox. No authentication: see ADR 0002."
+  description: "Self-hosted alert inbox. Client routes need a device token (ADR
+    0028); without one, or with one that was revoked, they answer 401 with
+    WWW-Authenticate: Bearer."
   version: 0.1.0
 components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: "The device token POST /api/enrol issued. Missing (once sign-in is
+        required), unknown or revoked: 401 on any route that needs it."
   schemas:
     Error:
       type: object
@@ -12,6 +20,20 @@ components:
           type: string
       required:
         - error
+    Actor:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        name:
+          type: string
+      required:
+        - id
+        - name
+      description: A person, as shown next to what they did
     Channel:
       type: object
       properties:
@@ -112,7 +134,8 @@ components:
           type: string
           format: date-time
           description: Last time it fired, resolved, reopened or was resent (at most
-            hourly, while firing)
+            hourly, while firing), or, for you only, when your reminder on it
+            came due (ADR 0028). Lists are in this order
         lastEventKind:
           type: string
           enum:
@@ -123,7 +146,7 @@ components:
             - reminded
           description: "What happened at lastEventAt; resent: Alertmanager repeated an
             alert that is still firing; reminded: a reminder set on it came due
-            (ADR 0025)"
+            (ADR 0025): yours, or an everyone's one (ADR 0028)"
         notificationCount:
           type: integer
           minimum: 0
@@ -131,8 +154,9 @@ components:
           maximum: 9007199254740991
         remindAt:
           nullable: true
-          description: When the reminder set on it comes due and resurfaces it; null when
-            none is pending (ADR 0025)
+          description: When your reminder on it (or an everyone's one, the earlier) comes
+            due and resurfaces it; null when none is pending (ADR 0025, ADR
+            0028)
           type: string
           format: date-time
         silencedUntil:
@@ -181,8 +205,12 @@ components:
             - reminded
             - reminder_set
             - reminder_cancelled
-          description: reminder_set and reminder_cancelled don't move the occurrence's
-            lastEventAt; reminded, when the reminder came due, does (ADR 0025)
+            - silenced
+            - silence_ended
+          description: "reminder_set, reminder_cancelled, silenced and silence_ended don't
+            move the occurrence's lastEventAt; reminded, when the reminder came
+            due, does (ADR 0025). silenced and silence_ended: silenced, or its
+            own silence ended, through Achtung (ADR 0028)"
         cause:
           nullable: true
           description: "Null when a notification caused the event. vanished: a resolve
@@ -200,12 +228,26 @@ components:
             other kind
           type: string
           format: date-time
+        silencedUntil:
+          nullable: true
+          description: When a silenced event's silence ends; null for any other kind
+          type: string
+          format: date-time
+        actor:
+          nullable: true
+          description: "Who did it (ADR 0028). Null: a notification or Achtung itself
+            caused it, or it was done before sign-in, or without signing in
+            while that was optional"
+          allOf:
+            - $ref: "#/components/schemas/Actor"
       required:
         - id
         - kind
         - cause
         - recordedAt
         - remindAt
+        - silencedUntil
+        - actor
     OccurrenceDetail:
       type: object
       properties:
@@ -743,6 +785,92 @@ components:
       required:
         - alerts
       description: One entry per fingerprint asked for, in that order
+    Device:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        name:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          description: Accurate to a minute
+      required:
+        - id
+        - name
+        - createdAt
+        - lastUsedAt
+    SignedIn:
+      type: object
+      properties:
+        actor:
+          $ref: "#/components/schemas/Actor"
+        device:
+          $ref: "#/components/schemas/Device"
+      required:
+        - actor
+        - device
+      description: Who signed in, on which device
+    DeviceList:
+      type: object
+      properties:
+        devices:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+          description: The oldest first
+      required:
+        - devices
+    Me:
+      type: object
+      properties:
+        signIn:
+          type: string
+          enum:
+            - optional
+            - required
+          description: "required: every client route needs a token. optional: the server
+            is being moved to sign-in (AUTH_REQUIRED=false) and serves requests
+            without one too"
+        me:
+          nullable: true
+          description: Who signed in, on which device; null for a request without a token
+          allOf:
+            - $ref: "#/components/schemas/SignedIn"
+      required:
+        - signIn
+        - me
+    Enrolment:
+      type: object
+      properties:
+        token:
+          type: string
+          description: "The device's token: send it as Authorization: Bearer. Shown only
+            here; keep it secret"
+        me:
+          $ref: "#/components/schemas/SignedIn"
+      required:
+        - token
+        - me
+    Invite:
+      type: object
+      properties:
+        code:
+          type: string
+          description: Shown only here. Valid once, until expiresAt
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - code
+        - expiresAt
     ChangeEvent:
       type: object
       properties:
@@ -795,6 +923,7 @@ paths:
           name: channel
           required: true
           description: Created on first use
+      security: []
       responses:
         "200":
           description: Default Response
@@ -831,6 +960,7 @@ paths:
           required: true
           description: Created on first use
       deprecated: true
+      security: []
       responses:
         "200":
           description: Default Response
@@ -850,6 +980,153 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+  /api/enrol:
+    post:
+      operationId: enrol
+      summary: Sign this device in with an invite code
+      tags:
+        - client
+      description: "Exchanges a one-time invite code for this device's token (ADR
+        0028). Needs no token. 400: the code is not valid (wrong, used, expired
+        or revoked: one answer for all) or a name is empty. 429: too many
+        attempts; try again in a minute."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  maxLength: 100
+                  description: "The invite code, as typed: case, spaces and dashes don't matter"
+                name:
+                  type: string
+                  maxLength: 1000
+                  description: Your display name, for a code that invites a new person. A code for
+                    another device of yours keeps the name you have; the answer
+                    says who signed in
+                deviceName:
+                  type: string
+                  maxLength: 1000
+                  description: This device's name, as the device list shows it
+              required:
+                - code
+                - name
+                - deviceName
+      security: []
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Enrolment"
+        "400":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/me:
+    get:
+      operationId: getMe
+      summary: Who this device is signed in as, and whether the server needs sign-in
+      tags:
+        - client
+      description: "A server from before sign-in answers 404. While sign-in is
+        optional, a request without a token gets me: null; once it is required,
+        a 401 like every route."
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+  /api/me/devices:
+    get:
+      operationId: listMyDevices
+      summary: Your devices that are signed in, the oldest first
+      tags:
+        - client
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+  /api/me/devices/{id}:
+    delete:
+      operationId: revokeMyDevice
+      summary: Sign one of your devices out (this one's own id signs out), and list
+        the rest
+      tags:
+        - client
+      description: "The device's token stops working at once, its open change streams
+        end within a keepalive, and invite codes it made can't be used any more.
+        404: not one of your signed-in devices."
+      parameters:
+        - schema:
+            type: integer
+            minimum: 0
+            exclusiveMinimum: true
+            maximum: 9007199254740991
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/invites:
+    post:
+      operationId: createInvite
+      summary: A one-time code for someone new, or for another device of yours
+      tags:
+        - client
+      description: Valid once, for 24 hours, and only while this device stays signed
+        in (ADR 0028).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - person
+                    - device
+                  description: "person: someone new joins. device: another device of yours signs
+                    in as you"
+              required:
+                - kind
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
   /api/events:
     get:
       operationId: streamChanges
@@ -869,9 +1146,11 @@ paths:
         settings.
 
 
-        A comment line keeps the stream open every so often. Silences changed in
-        Alertmanager itself are not announced, so clients still poll, slower, as
-        long as the stream is open. 503: too many streams are open.
+        Needs the device token like every client route; a stream whose device is
+        signed out ends within a keepalive. A comment line keeps the stream open
+        every so often. Silences changed in Alertmanager itself are not
+        announced, so clients still poll, slower, as long as the stream is open.
+        503: too many streams are open.
       responses:
         "200":
           description: The event stream
@@ -1396,12 +1675,15 @@ paths:
       summary: "Remind about the occurrence at a time: it resurfaces then"
       tags:
         - client
-      description: "Sets the occurrence's reminder, replacing one it has, and records
-        a reminder_set event. At remindAt the server records a reminded event,
-        which moves lastEventAt, so every client shows the occurrence as unread
-        again and notifies, whatever its state by then. There are no users, so
-        the reminder is everyone's (ADR 0002, ADR 0025). 400: remindAt is not in
-        the future, or over a year ahead."
+      description: "Sets your reminder on the occurrence, replacing yours, and records
+        a reminder_set event that everyone sees in its history. At remindAt the
+        server records a reminded event; for you the occurrence's lastEventAt
+        becomes that time and lastEventKind reminded, so it is unread again and
+        notifies, whatever its state by then. Others see no change (ADR 0028).
+        Without a token, while sign-in is optional, the reminder is everyone's
+        and resurfaces for all, as ADR 0025 had it; a person setting one takes
+        an everyone's reminder over. 400: remindAt is not in the future, or over
+        a year ahead."
       requestBody:
         required: true
         content:
@@ -1450,9 +1732,9 @@ paths:
       summary: Cancel the occurrence's reminder
       tags:
         - client
-      description: Cancels the reminder pending on the occurrence and records a
-        reminder_cancelled event. Cancelling when none is pending is not an
-        error, and records nothing (ADR 0025).
+      description: Cancels your reminder on the occurrence, and an everyone's one, and
+        records a reminder_cancelled event. Cancelling when none is pending is
+        not an error, and records nothing (ADR 0025).
       parameters:
         - schema:
             type: integer
@@ -1635,3 +1917,5 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
+security:
+  - bearer: []

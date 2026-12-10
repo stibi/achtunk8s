@@ -7,7 +7,9 @@ import { databaseUrl, templateDatabase } from "./postgres.ts";
  * A fresh database for one test, dropped when the test finishes. Migrated and empty by
  * default; `{ migrated: false }` gives one without any tables.
  */
-export async function createTestDatabase({ migrated = true } = {}): Promise<DatabaseConnection> {
+export async function createTestDatabase({
+  migrated = true,
+} = {}): Promise<DatabaseConnection & { readonly url: string }> {
   const serverUrl = inject("postgresUrl");
   const name = `test_${randomUUID().replaceAll("-", "")}`;
   const admin = openDatabase(serverUrl);
@@ -15,13 +17,14 @@ export async function createTestDatabase({ migrated = true } = {}): Promise<Data
     `create database ${name} template ${migrated ? templateDatabase : "template0"}`,
   );
 
-  const connection = openDatabase(databaseUrl(serverUrl, name));
+  const url = databaseUrl(serverUrl, name);
+  const connection = openDatabase(url);
   onTestFinished(async () => {
     await connection.pool.end();
     await admin.pool.query(`drop database ${name}`);
     await admin.pool.end();
   });
-  return connection;
+  return { ...connection, url };
 }
 
 /**

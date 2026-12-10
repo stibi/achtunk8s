@@ -272,7 +272,7 @@ export function registerHomeRoutes(api: Api, inbox: Inbox): void {
         response: { 200: homeBody },
       },
     },
-    async () => toHomeBody(await inbox.getHome()),
+    async (request) => toHomeBody(await inbox.getHome(request.viewer)),
   );
   api.get(
     "/api/alertmanagers/:instance/alerts",

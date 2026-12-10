@@ -1,5 +1,6 @@
 import fastifySwagger from "@fastify/swagger";
 import Fastify, { type FastifyInstance } from "fastify";
+import type { ZodTypeProvider } from "fastify-type-provider-zod";
 import {
   hasZodFastifySchemaValidationErrors,
   serializerCompiler,
@@ -9,6 +10,7 @@ import type { Config } from "../config.ts";
 import type { Changes } from "../services/changes.ts";
 import type { SourceAdapter } from "../sources/source-adapter.ts";
 import { type Inbox, registerApiRoutes } from "./api.ts";
+import { registerAccountRoutes, registerEnrolRoute, requireSignIn, type SignIn } from "./auth.ts";
 import { type EventStreamOptions, registerEventRoutes } from "./events.ts";
 import { registerHealthRoutes } from "./health.ts";
 import { type Ingest, registerIngestRoutes } from "./ingest.ts";
@@ -21,6 +23,8 @@ export interface AppOptions {
   readonly logLevel: Config["logLevel"] | "silent";
   readonly sources: readonly SourceAdapter[];
   readonly services: Services;
+  /** Sign-in (ADR 0028): the identity use cases and whether sign-in is required. */
+  readonly signIn: SignIn;
   readonly checkReady: () => Promise<void>;
   /** Where log lines go; stdout when absent. Tests pass a stream to assert on logs. */
   readonly logStream?: { write(line: string): void };
@@ -53,9 +57,23 @@ export function buildApp(options: AppOptions): FastifyInstance {
     openapi: {
       info: {
         title: "Achtung",
-        description: "Self-hosted alert inbox. No authentication: see ADR 0002.",
+        description:
+          "Self-hosted alert inbox. Client routes need a device token (ADR 0028); without one, " +
+          "or with one that was revoked, they answer 401 with WWW-Authenticate: Bearer.",
         version: "0.1.0",
       },
+      components: {
+        securitySchemes: {
+          bearer: {
+            type: "http",
+            scheme: "bearer",
+            description:
+              "The device token POST /api/enrol issued. Missing (once sign-in is required), " +
+              "unknown or revoked: 401 on any route that needs it.",
+          },
+        },
+      },
+      security: [{ bearer: [] }],
     },
     transform: openApiTransform,
     transformObject: openApiTransformObject,
@@ -65,8 +83,19 @@ export function buildApp(options: AppOptions): FastifyInstance {
   app.register(async (routes) => {
     registerHealthRoutes(routes, options.checkReady);
     registerIngestRoutes(routes, options.sources, options.services.ingest);
-    registerApiRoutes(routes, options.services);
-    registerEventRoutes(routes, options.services.changes, options.events);
+    registerEnrolRoute(routes, options.signIn);
+    // Its own plugin, so the sign-in hook covers these routes only.
+    routes.register(async (signedIn) => {
+      requireSignIn(signedIn, options.signIn);
+      registerApiRoutes(signedIn, options.services);
+      registerAccountRoutes(signedIn.withTypeProvider<ZodTypeProvider>(), options.signIn);
+      registerEventRoutes(
+        signedIn,
+        options.services.changes,
+        options.signIn.identity,
+        options.events,
+      );
+    });
   });
   return app;
 }

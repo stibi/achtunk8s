@@ -1,5 +1,6 @@
 import type { AlertState, IncomingAlert } from "./alert.ts";
 import type { ChannelSlug, InstanceName } from "./channel.ts";
+import type { Actor } from "./identity.ts";
 
 type OccurrenceStatus = AlertState["status"];
 
@@ -16,7 +17,13 @@ export type ChangeKind = "fired" | "resolved" | "reopened" | "resent" | "reminde
  * and cancelling a reminder are in it too, but they aren't news: they leave
  * `lastEventAt` alone (ADR 0025).
  */
-export type EventKind = ChangeKind | "reminder_set" | "reminder_cancelled";
+export type EventKind =
+  | ChangeKind
+  | "reminder_set"
+  | "reminder_cancelled"
+  /** Silenced, or its own silence ended, through Achtung (ADR 0028). Not news either. */
+  | "silenced"
+  | "silence_ended";
 
 /**
  * Why Achtung recorded an event that no notification caused: `vanished`, the occurrence was
@@ -71,8 +78,19 @@ export type OccurrenceEvent = {
   /** Null when a notification caused the event. */
   readonly cause: EventCause | null;
   readonly recordedAt: Date;
+  /**
+   * Who did it (ADR 0028); null for a notification or Achtung itself, and for actions from
+   * before sign-in or anonymous ones.
+   */
+  readonly actor: Actor | null;
 } & (
-  | { readonly kind: Exclude<EventKind, "reminder_set">; readonly remindAt: null }
+  | {
+      readonly kind: Exclude<EventKind, "reminder_set" | "silenced">;
+      readonly remindAt: null;
+      readonly silencedUntil: null;
+    }
   /** The time the reminder was set for. */
-  | { readonly kind: "reminder_set"; readonly remindAt: Date }
+  | { readonly kind: "reminder_set"; readonly remindAt: Date; readonly silencedUntil: null }
+  /** When the silence ends. */
+  | { readonly kind: "silenced"; readonly remindAt: null; readonly silencedUntil: Date }
 );
