@@ -31,7 +31,10 @@ export const defaultFormat: NotificationFormat = {
   ],
   summary: "{{alert.summary}}",
   text: "{{annotations.description}}",
-  facts: [],
+  facts: [
+    { name: "Reason", value: "{{labels.reason}}" },
+    { name: "Container", value: "{{labels.container}}" },
+  ],
   links: ["runbook", "dashboard", "source"],
   labels: true,
 };
@@ -111,7 +114,7 @@ export function messageOf(
   occurrence: NotifiedOccurrence,
 ): NotificationMessage {
   const fill = (template: string, limit: number) =>
-    capped(render(template, occurrence).trim(), limit);
+    capped(withoutLabelDump(render(template, occurrence)).trim(), limit);
   const summary = fill(format.summary, limits.summary);
   const text = fill(format.text, limits.text);
   return {
@@ -183,6 +186,18 @@ function referenced(reference: string, occurrence: NotifiedOccurrence): string |
   }
   const { title, summary, severity, instance, channel } = occurrence;
   return ownValue({ title, summary: summary ?? "", severity, instance, channel }, name);
+}
+
+/**
+ * The text without the lines that print an alert's value or all its labels, as in
+ * `VALUE = {{ $value }}` and `LABELS = {{ $labels }}`, a common rule template: the card shows
+ * the labels already, and a Go map is unreadable.
+ */
+function withoutLabelDump(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !/^\s*(?:(?:VALUE|LABELS)\s*=|map\[.*\]\s*$)/.test(line))
+    .join("\n");
 }
 
 function capped(value: string, limit: number): string {
