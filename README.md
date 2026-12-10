@@ -423,6 +423,9 @@ let anyone post to the channel, so set it from a secret:
 - Every field is optional; a route without a format uses `default`.
 - **Fields:** `title`, `subject` (parts joined with " · "), `summary`, `text`, `facts`,
   `links` (`runbook`, `dashboard`, `source`) and `labels` (the fold, true or false).
+- **Default facts:** Reason and Container, from the labels of that name when they are set.
+- **Label dumps** in a rule's text (`VALUE = …`, `LABELS = map[…]`) are left out: the card
+  folds the labels away instead.
 - **Placeholders:** `{{labels.x}}`, `{{annotations.x}}` and
   `{{alert.title|summary|severity|instance|channel}}`. `a | b` takes the first that is
   set.

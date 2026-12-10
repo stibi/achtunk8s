@@ -44,6 +44,35 @@ describe("messageOf", () => {
     });
   });
 
+  it("drops a rule's dump of its value and labels, and shows why a container stopped", () => {
+    const restarted: NotifiedOccurrence = {
+      ...occurrence,
+      title: "K8sPodRestart",
+      labels: {
+        namespace: "shop",
+        pod: "web-5c54947c8f-m8c5t",
+        container: "web",
+        reason: "OOMKilled",
+      },
+      annotations: {
+        description:
+          "Pod shop/web-5c54947c8f-m8c5t just restarted\n  VALUE = 1\n  LABELS = map[container:web namespace:shop pod:web-5c54947c8f-m8c5t reason:OOMKilled]",
+      },
+    };
+
+    expect(messageOf(defaultFormat, restarted)).toMatchObject({
+      subject: "prod · shop · web-5c54947c8f-m8c5t",
+      text: "Pod shop/web-5c54947c8f-m8c5t just restarted",
+      facts: [
+        { name: "Reason", value: "OOMKilled" },
+        { name: "Container", value: "web" },
+      ],
+    });
+    expect(
+      messageOf({ ...defaultFormat, text: "Seen:\nmap[a:b c:d]\nValue: 1" }, restarted).text,
+    ).toBe("Seen:\nValue: 1");
+  });
+
   it("fills placeholders, takes the first alternative that is set and drops empty facts", () => {
     const message = messageOf(
       {

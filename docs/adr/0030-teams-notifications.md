@@ -210,9 +210,13 @@ all optional, and a missing one comes from the built-in default:
 | `subject` | `{{alert.instance}}`, `{{labels.namespace}}`, then the first of `pod`, `deployment`, `statefulset`, `daemonset`, `job_name`, `service`, `node`, `instance`, `job`; joined with " · ", empty parts dropped |
 | `summary` | `{{alert.summary}}` |
 | `text` | `{{annotations.description}}`, unless it is what `summary` already shows |
-| `facts` | `[]` (name and value template), empty values dropped |
+| `facts` | Reason `{{labels.reason}}` and Container `{{labels.container}}` (name and value template), empty values dropped: why a container stopped, which the labels alone would hide |
 | `links` | `["runbook", "dashboard", "source"]`, the alert's links that become buttons, in that order |
 | `labels` | `true`: a "Labels" button that unfolds every label, so there is no dump by default |
+
+Every filled-in value also loses the lines that dump the alert's value or labels, as a common
+rule template prints them (`VALUE = {{ $value }}`, `LABELS = {{ $labels }}`, a bare Go
+`map[…]`): the card shows the labels already, and a Go map is unreadable.
 
 - **Placeholders.** A template is text with `{{…}}` placeholders: `labels.<name>`,
   `annotations.<name>`, and `alert.title`, `alert.summary`, `alert.severity`,
