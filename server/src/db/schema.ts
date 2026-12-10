@@ -162,3 +162,44 @@ export const ignoredAlertNames = pgTable("ignored_alert_names", {
   name: text().primaryKey(),
   createdAt: timestamptz().notNull(),
 });
+
+export const deliveryStatus = pgEnum("delivery_status", ["pending", "sent", "failed", "skipped"]);
+
+/**
+ * A notification to post to a chat about an event (ADR 0030): the outbox the sweep sends
+ * from, and afterwards the record of what was sent where. Queued in the transaction that
+ * records the event. Holds the destination's id, never its URL.
+ */
+export const deliveries = pgTable(
+  "deliveries",
+  {
+    id: bigint({ mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    eventId: bigint({ mode: "number" })
+      .notNull()
+      .references(() => events.id),
+    occurrenceId: bigint({ mode: "number" })
+      .notNull()
+      .references(() => occurrences.id),
+    destination: text().notNull(),
+    format: text().notNull(),
+    status: deliveryStatus().notNull().default("pending"),
+    attempts: integer().notNull().default(0),
+    createdAt: timestamptz().notNull(),
+    // When the sweep may try it next; a claim pushes it out by a lease.
+    nextAttemptAt: timestamptz().notNull(),
+    finishedAt: timestamptz(),
+    // What happened: an HTTP status or a reason, never a URL.
+    outcome: text(),
+  },
+  (table) => [
+    unique("deliveries_event_destination").on(table.eventId, table.destination),
+    // The sweep finds the due ones by time.
+    index("deliveries_due").on(table.nextAttemptAt).where(sql`${table.status} = 'pending'`),
+    // Earlier rows of the same occurrence and destination go first.
+    index("deliveries_occurrence_destination").on(table.occurrenceId, table.destination, table.id),
+    check(
+      "deliveries_finished_matches_status",
+      sql`(${table.status} = 'pending') = (${table.finishedAt} is null)`,
+    ),
+  ],
+);

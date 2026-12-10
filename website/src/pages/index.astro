@@ -351,6 +351,17 @@ const lifecycle = [
         </article>
 
         <article class="how-card">
+          <h3>A few good cards for Teams</h3>
+          <p>
+            For people who aren't in the app, the server can post to Teams channels through Workflows webhooks: one card
+            per alert when it fires and one when it resolves, never one per repeat. Routes pick alerts by label, severity
+            or channel, and a short format picks the words; the server draws the card, coloured by severity, with the
+            affected thing first and the runbook a click away. Proof of concept.
+          </p>
+          <p class="more"><a href={adr("0030", "teams-notifications")}>ADR 0030: Teams notifications</a></p>
+        </article>
+
+        <article class="how-card">
           <h3>No accounts, by design</h3>
           <p>
             There are no users and no login. Everyone who can reach the server sees every alert, so keep it inside your

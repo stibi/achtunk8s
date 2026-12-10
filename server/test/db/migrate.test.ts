@@ -31,6 +31,7 @@ describe("migrateDatabase", () => {
     );
     expect(tables.rows.map((row) => row.name)).toEqual([
       "channels",
+      "deliveries",
       "events",
       "ignored_alert_names",
       "occurrences",

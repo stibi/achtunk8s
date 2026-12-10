@@ -21,6 +21,7 @@ services ──▶ clients ──GET silences, GET alerts (each ≤ 1 per 30 s p
                      ──POST/DELETE silence (the silence button)───────────────────▶
                      ──GET alert_groups (≤ 1 per minute per integration)──────────▶ Grafana IRM API
                      ──GET query_range (a graph ≤ 1 per 30 s, when the app asks)──▶ Prometheus-compatible API
+                     ──POST an Adaptive Card (the deliveries sweep, ≤ 20 per 5 min per destination)──▶ Teams Workflows webhook
 ```
 
 Planned parts not built yet: acknowledgement. When you add one, follow the layer
@@ -126,8 +127,9 @@ The identity below is a contract that features build on
 - Tables (`src/db/schema.ts`): `channels` (with the `receiver` that last delivered to
   it, written only when it changes, so ingest doesn't lock the row), `occurrences` (one
   row per occurrence, with the latest fields reported for it), `events` (append-only
-  history), `ignored_alert_names` (a setting, ADR 0011) and `reminders` (the reminder
-  pending on an occurrence, at most one, ADR 0025). Raw payloads
+  history), `ignored_alert_names` (a setting, ADR 0011), `reminders` (the reminder
+  pending on an occurrence, at most one, ADR 0025) and `deliveries` (chat notifications
+  to post and what became of them, ADR 0030, below). Raw payloads
   are not stored. `events.id` is not a safe stream cursor: ids are assigned at insert,
   so a lower id can commit after a higher one. The change stream needs none: it replays
   nothing, and a client re-reads everything when it connects (ADR 0019).
@@ -135,6 +137,40 @@ The identity below is a contract that features build on
   `pnpm run db:generate` and committed. `pnpm run check` fails when the schema has
   changes without a migration. The server applies pending migrations at startup, under
   a Postgres advisory lock so replicas can start together.
+
+## Notifications to chats (ADR 0030, proposed)
+
+- **Routes.** `domain/notification-route.ts` holds the routes from `NOTIFICATIONS`.
+  `deliveriesFor` picks, for each event, the destinations and their formats:
+  - every matching route, once per destination; the first route for a destination decides
+    its format and options;
+  - `fired` and `reopened` always, `resolved` and `resent` as the route says, `reminded`
+    never.
+- **Queueing.** `services/ingest.ts` queues the rows in `deliveries` in the same transaction
+  as the event (`db/deliveries.ts`). A repeat records no event, so it queues nothing, and
+  ingest stays idempotent.
+- **The sweep.** `services/deliveries.ts`'s sweep, run by `main.ts` every 5 seconds and at
+  start, sends what is due:
+  - It claims the oldest due row whose occurrence and destination have no earlier pending
+    row, with a 2-minute lease (`for update skip locked`).
+  - It posts outside the transaction and records the outcome.
+  - A resolve goes out only if the latest firing before it was sent.
+  - Backoff starts at 30 s and doubles, at most 10 minutes or `Retry-After`. A row gives
+    up 30 minutes after it was queued.
+  - Pacing is at most 20 posts per destination per 5 minutes. It and throttles are kept in
+    memory, per process.
+  - Delivery is at least once.
+- **The card.** `domain/notification-message.ts` turns a format and the occurrence, as of
+  the event, into a message: plain strings, capped. `clients/teams-card.ts` draws it as an
+  Adaptive Card 1.3:
+  - values from alerts only in TextRuns, never markdown;
+  - times through Teams' `{{DATE}}`/`{{TIME}}`;
+  - over 24 KB, it drops the labels, then the text, then the facts.
+- **The post.** `clients/teams-webhook.ts` posts it in a `message` envelope, refusing
+  redirects. An outcome names an HTTP status or an error code, never the URL, which is a
+  credential.
+- **Preview.** `scripts/preview-card.ts` (`pnpm run notify:preview`) prints a card
+  without posting it. The golden cards are in `test/fixtures/teams/`.
 
 ## Client API
 
@@ -283,7 +319,8 @@ The identity below is a contract that features build on
 - Deployed as one container image (`Dockerfile`). It applies migrations on startup and
   writes nothing to disk, so it runs with a read-only root filesystem.
 - Configuration comes from the environment (`src/config.ts`): `DATABASE_URL` (required),
-  `HOST`, `PORT`, `LOG_LEVEL`, `ALERTMANAGERS`, `IRM_API_URL`, `IRM_API_TOKEN`, `METRICS`. The
+  `HOST`, `PORT`, `LOG_LEVEL`, `ALERTMANAGERS`, `IRM_API_URL`, `IRM_API_TOKEN`, `METRICS`,
+  `NOTIFICATION_DESTINATIONS`, `NOTIFICATIONS`. The
   standard libpq variables (`PGPASSWORD`, …) fill in what `DATABASE_URL` leaves out, so a
   password never needs URL-encoding.
 - `ALERTMANAGERS` is a JSON object of instance name → `{ "url": "…", "username": "…",
@@ -297,6 +334,12 @@ The identity below is a contract that features build on
   bearer token, not both; `headers` (not `Authorization`) e.g. for Mimir's tenant;
   `matchers`, label name → value, added to every query. It holds credentials, so set it
   from a secret. An instance without an entry has no graphs.
+- `NOTIFICATION_DESTINATIONS` is a JSON object of destination id → `{ "kind":
+  "teams-webhook", "url": "…" }`. A webhook URL lets anyone post to its channel, so set it
+  from a secret. It is never logged or stored, and no config error quotes it.
+- `NOTIFICATIONS` is `{ "formats": {…}, "routes": […] }` (ADR 0030). It isn't secret and
+  may come from a ConfigMap key. A route naming an unknown destination or format, a bad
+  regex or an unknown placeholder fails the start.
 - `IRM_API_URL` (e.g. `https://oncall-prod-eu-west-0.grafana.net/oncall`, no credentials
   in it) and `IRM_API_TOKEN` (sent raw as `Authorization`) go together or not at all.
   The token is a secret. Without them, no tile has an IRM heartbeat.

@@ -125,19 +125,29 @@ export async function updateOccurrence(
     .where(eq(occurrences.id, id));
 }
 
-/** Records news about the occurrence, which moves its `lastEventAt`, so it resurfaces. */
+/**
+ * Records news about the occurrence, which moves its `lastEventAt`, so it resurfaces.
+ * Returns the event's id.
+ */
 export async function recordEvent(
   tx: Transaction,
   occurrenceId: number,
   kind: ChangeKind,
   now: Date,
   cause: EventCause | null = null,
-): Promise<void> {
-  await tx.insert(events).values({ occurrenceId, kind, cause, recordedAt: now });
+): Promise<number> {
+  const [event] = await tx
+    .insert(events)
+    .values({ occurrenceId, kind, cause, recordedAt: now })
+    .returning({ id: events.id });
   await tx
     .update(occurrences)
     .set({ lastEventAt: now, lastEventKind: kind })
     .where(eq(occurrences.id, occurrenceId));
+  if (event === undefined) {
+    throw new Error(`No event recorded for occurrence ${occurrenceId}`);
+  }
+  return event.id;
 }
 
 /**
