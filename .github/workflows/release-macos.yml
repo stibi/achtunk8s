@@ -81,8 +81,10 @@ jobs:
   publish:
     name: Sign and publish
     needs: build
-    # A fresh machine: Sparkle's tools are macOS binaries, but nothing is built here.
-    runs-on: macos-latest
+    # A fresh machine: Sparkle's tools are macOS binaries, but nothing is built here. The
+    # same hosted image as the build (still a new machine per job): macos-latest runners
+    # went unassigned for 15 minutes at a time, timing the job out before it started.
+    runs-on: xcode-27
     timeout-minutes: 15
     # Limited to main (infra/github.tf). It holds every secret used below.
     environment: release
