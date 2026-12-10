@@ -49,10 +49,14 @@ export function servicesFor(
   return {
     changes,
     // Handing alerts over to plugins (ADR 0022). Each publishes its own changes.
-    // A handler reads the alert as nobody: no one's reminders (ADR 0028).
-    handovers: handoverServicesFor(db, changes, now, (id) =>
-      getOccurrence(db, silences, metrics, null, id),
-    ),
+    // A handler reads the alert as nobody, and learns nobody's name: no one's reminders,
+    // and the history without who did what (ADR 0028).
+    handovers: handoverServicesFor(db, changes, now, async (id) => {
+      const detail = await getOccurrence(db, silences, metrics, null, id);
+      return detail === null
+        ? null
+        : { ...detail, events: detail.events.map((event) => ({ ...event, actor: null })) };
+    }),
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
       changing("occurrences", ingestNotification(db, notification, monitors.routes)),
     // Reads are as `viewer` sees them, changes record who made them (ADR 0028).

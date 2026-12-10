@@ -94,6 +94,10 @@ public struct Handover: Sendable, Hashable, Identifiable {
     public let action: String
     public let title: String
     public let requestedAt: Date
+    /// Who asked for it, and who cancelled it if someone did (ADR 0028); nil when nobody
+    /// was signed in.
+    public let requestedBy: Person?
+    public let cancelledBy: Person?
     public let state: State
     /// What the handler reported while working, oldest first.
     public let progress: [Progress]
@@ -101,7 +105,7 @@ public struct Handover: Sendable, Hashable, Identifiable {
     public init(
         id: Int, occurrenceID: Int, handler: String, handlerName: String,
         handlerVersion: String, action: String, title: String, requestedAt: Date, state: State,
-        progress: [Progress] = []
+        progress: [Progress] = [], requestedBy: Person? = nil, cancelledBy: Person? = nil
     ) {
         self.id = id
         self.occurrenceID = occurrenceID
@@ -111,6 +115,8 @@ public struct Handover: Sendable, Hashable, Identifiable {
         self.action = action
         self.title = title
         self.requestedAt = requestedAt
+        self.requestedBy = requestedBy
+        self.cancelledBy = cancelledBy
         self.state = state
         self.progress = progress
     }
@@ -156,7 +162,7 @@ public struct Handover: Sendable, Hashable, Identifiable {
         case .running: progress.last?.message ?? "\(handlerName) is working on it…"
         case .succeeded(_, _, let result): result.summary
         case .failed(_, _, let error): error
-        case .cancelled: "Cancelled"
+        case .cancelled: cancelledBy.map { "Cancelled by \($0.name)" } ?? "Cancelled"
         case .timedOut: "\(handlerName) didn't finish in time"
         case .expired: "\(handlerName) didn't take it"
         }

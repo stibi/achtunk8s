@@ -31,14 +31,26 @@ export const agent = {
 /** The app with two firing alerts, a warning (crashLoop) and a critical one (targetDown). */
 export async function handoverApp(options: Omit<TestAppOptions, "now"> = {}) {
   const clock = testClock("2026-11-15T10:00:00Z");
-  const { app, services } = await appWithDatabase({ ...options, now: clock.now });
+  const { app, services, identity } = await appWithDatabase({ ...options, now: clock.now });
   await deliver(services, [crashLoop, targetDown], "2026-11-15T09:30:00Z", "ops", "lab");
-  const { body } = await getJson(app, "/api/occurrences");
-  const id = (title: string): number =>
-    body.occurrences.find((occurrence: { title: string }) => occurrence.title === title).id;
+  // Read as nobody, whether or not the app's routes need a signed-in device.
+  const { occurrences } = await services.listOccurrences(null, {
+    status: null,
+    after: null,
+    limit: 10,
+    search: { text: null, labels: [], severities: [], instance: null },
+  });
+  const id = (title: string): number => {
+    const found = occurrences.find((occurrence) => occurrence.title === title);
+    if (found === undefined) {
+      throw new Error(`No occurrence titled ${title}`);
+    }
+    return found.id;
+  };
   return {
     app,
     services,
+    identity,
     clock,
     crashLoopId: id("KubePodCrashLooping"),
     targetDownId: id("TargetDown"),

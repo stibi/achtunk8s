@@ -77,9 +77,18 @@ requested ──claim──▶ running ──result──▶ succeeded | failed
 
 When the server sets `HANDLER_TOKENS` (a JSON object of handler id → token), every
 handler route needs `Authorization: Bearer <token>`, and a handler can act only under
-its own id: 401 without a valid token, 403 with another handler's. When it isn't set,
-the handler routes are open, like the rest of Achtung (ADR 0002), and the server logs a
-warning when a handler registers. Set it for anything but a trial.
+its own id: 401 without a valid token, 403 with another handler's.
+
+When it isn't set, a server where people must sign in (the default, ADR 0028) takes no
+handler at all: every handler route answers 401. Only a server with sign-in turned off
+(`AUTH_REQUIRED=false`) leaves the handler routes open without tokens, and logs a warning
+when a handler registers.
+
+A handler's token is not a person's device token. The routes a client uses, among them
+asking for a handover and cancelling one, need a signed-in device and are not for
+handlers. A handover records who asked for it and who cancelled it (`requestedBy`,
+`cancelledBy`). A handler gets no person's name: the handover it claims has the alert's
+history with every `actor` null, and the reply to its result has both fields null.
 
 ## Rules for handler authors
 
@@ -88,9 +97,10 @@ warning when a handler registers. Set it for anything but a trial.
   fixed prompt and pass the alert fenced as data.
 - **A handler that acts on production is bounded by its credentials and its network,
   not by its prompt.** Give an agent read-only credentials. Keep it from reaching the
-  Achtung server itself, which is open and can silence alerts. What it may read it can
-  also send out, so keep secrets out of its reach.
-- **Your result is shown to everyone who can reach the server.** No secret values in
+  Achtung server itself: its ingest is open, and anything on the machine that holds a
+  signed-in device's token can silence alerts with it. What it may read it can also
+  send out, so keep secrets out of its reach.
+- **Your result is shown to everyone signed in to the server.** No secret values in
   it. It is rendered as text; remote images are not loaded and links open on a click.
 - **Sending alerts to a hosted model sends hostnames and topology out of your network.**
   Make that a choice of whoever runs the handler, and let them drop labels first.

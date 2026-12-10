@@ -104,7 +104,8 @@ function registerResultRoute(api: Api, handovers: Handovers): void {
       const result = await handovers.answer(request.params.id, claimant, request.body);
       switch (result.kind) {
         case "ended":
-          return toHandoverBody(result.handover);
+          // Without the people's names: those are for signed-in clients (ADR 0028).
+          return { ...toHandoverBody(result.handover), requestedBy: null, cancelledBy: null };
         case "not-found":
           return reply.code(404).send(notFound);
         case "not-the-claimant":

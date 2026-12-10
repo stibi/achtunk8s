@@ -49,8 +49,13 @@ export interface Handovers {
     readonly actions: readonly ActionOffer[];
     readonly handovers: readonly Handover[];
   }>;
-  create(occurrenceId: number, handler: string, action: string): Promise<CreateHandoverResult>;
-  cancel(id: number): Promise<CancelHandoverResult>;
+  create(
+    viewer: Viewer,
+    occurrenceId: number,
+    handler: string,
+    action: string,
+  ): Promise<CreateHandoverResult>;
+  cancel(viewer: Viewer, id: number): Promise<CancelHandoverResult>;
   get(id: number): Promise<Handover | null>;
   list(filter: HandoverFilter): Promise<HandoverPage>;
   register(handler: string, registration: HandlerRegistration): Promise<RegisterHandlerResult>;

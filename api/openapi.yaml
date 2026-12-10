@@ -316,6 +316,17 @@ components:
         requestedAt:
           type: string
           format: date-time
+        requestedBy:
+          nullable: true
+          description: Who asked for it; null when nobody was signed in (ADR 0028)
+          allOf:
+            - $ref: "#/components/schemas/Actor"
+        cancelledBy:
+          nullable: true
+          description: "Cancelled: who cancelled it; null when nobody was signed in, and
+            otherwise"
+          allOf:
+            - $ref: "#/components/schemas/Actor"
         claimedAt:
           nullable: true
           description: When a handler took it; null when none did
@@ -382,6 +393,8 @@ components:
         - title
         - state
         - requestedAt
+        - requestedBy
+        - cancelledBy
         - claimedAt
         - deadlineAt
         - finishedAt

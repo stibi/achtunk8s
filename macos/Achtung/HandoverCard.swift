@@ -109,14 +109,15 @@ struct HandoverCard: View {
         }
     }
 
-    /// Who did it and when: "herdr agent 0.1.0 · 14:05–14:12".
+    /// Who did it, who asked and when: "By herdr agent 0.1.0, asked by Ada · 14:05–14:12".
     private var footer: String {
         let time = { (date: Date) in date.formatted(date: .omitted, time: .shortened) }
         let started = handover.claimedAt ?? handover.requestedAt
         let day = started.formatted(date: .abbreviated, time: .omitted)
         let span =
             handover.finishedAt.map { "\(time(started))–\(time($0))" } ?? "since \(time(started))"
-        return "By \(handover.handlerName) \(handover.handlerVersion) · \(day), \(span)"
+        let asked = handover.requestedBy.map { ", asked by \($0.name)" } ?? ""
+        return "By \(handover.handlerName) \(handover.handlerVersion)\(asked) · \(day), \(span)"
     }
 
     private func cancel() {

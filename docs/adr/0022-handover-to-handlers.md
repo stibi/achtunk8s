@@ -105,3 +105,11 @@ The plan with the details, the endpoint sketch and the phases:
   production access from the laptop); handlers listening to `/api/events` and claiming
   with a conditional update (three calls and a race where one call does, and SSE in
   every language); automatic retries (a handler that only looks dead would get a twin).
+
+## Changed by sign-in (2026-12-10)
+
+Written while there were no users (ADR 0002). Since ADR 0028, the client routes for
+handovers need a signed-in device, a handover records who asked for it and who cancelled
+it, and the handler API takes handlers only with a token where sign-in is required
+([ADR 0023](0023-handler-token.md)). The points above that say anyone who reaches the
+server can create or cancel a handover no longer hold on a server that requires sign-in.

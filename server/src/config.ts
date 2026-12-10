@@ -209,7 +209,7 @@ const envSchema = z
     // moving a deployment to sign-in: requests without a token are served anonymously.
     AUTH_REQUIRED: z.stringbool().default(true),
     // {"<handler>": "<token>"}: the plugins that may use the handler API, each with its
-    // bearer token (ADR 0023). Secrets. Unset: the handler API is open like the rest.
+    // bearer token (ADR 0023). Secrets. Unset: no handler gets in, unless sign-in is off too.
     HANDLER_TOKENS: json(handlerTokensSchema).optional(),
   })
   .refine((env) => (env.IRM_API_URL === undefined) === (env.IRM_API_TOKEN === undefined), {

@@ -32,7 +32,8 @@ extension Components.Schemas.Handover {
             handlerName: displayable(handlerName), handlerVersion: displayable(handlerVersion),
             action: action, title: displayable(title),
             requestedAt: requestedAt, state: try domainState(),
-            progress: progress.map { .init(reportedAt: $0.at, message: displayable($0.message)) })
+            progress: progress.map { .init(reportedAt: $0.at, message: displayable($0.message)) },
+            requestedBy: requestedBy?.value1.domain, cancelledBy: cancelledBy?.value1.domain)
     }
 
     private func domainState() throws -> Handover.State {

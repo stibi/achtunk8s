@@ -7,8 +7,9 @@ import type {
   HandoverState,
   Overdue,
 } from "../domain/handover.ts";
+import type { Actor } from "../domain/identity.ts";
 import type { Database, Transaction } from "./client.ts";
-import { handoverProgress, handovers } from "./schema.ts";
+import { actors, handoverProgress, handovers } from "./schema.ts";
 
 type Row = typeof handovers.$inferSelect;
 
@@ -24,7 +25,7 @@ export interface HandoverRecord {
 /** How a handover ends: by the clock, by a cancel, or with its handler's result. */
 export type Ending =
   | Overdue
-  | { readonly state: "cancelled"; readonly finishedAt: Date }
+  | { readonly state: "cancelled"; readonly finishedAt: Date; readonly cancelledBy: number | null }
   | {
       readonly state: "succeeded";
       readonly finishedAt: Date;
@@ -51,7 +52,7 @@ function required<T>(row: Row, value: T | null, column: string): T {
   return value;
 }
 
-function progressOf(row: Row): HandoverProgress {
+function progressOf(row: Row, people: People): HandoverProgress {
   const claimedAt = () => required(row, row.claimedAt, "claimed_at");
   const finishedAt = () => required(row, row.finishedAt, "finished_at");
   switch (row.state) {
@@ -80,7 +81,12 @@ function progressOf(row: Row): HandoverProgress {
         error: required(row, row.error, "error"),
       };
     case "cancelled":
-      return { state: row.state, claimedAt: row.claimedAt, finishedAt: finishedAt() };
+      return {
+        state: row.state,
+        claimedAt: row.claimedAt,
+        finishedAt: finishedAt(),
+        cancelledBy: people(row.cancelledBy),
+      };
     case "timed_out":
       return { state: row.state, claimedAt: claimedAt(), finishedAt: finishedAt() };
     case "expired":
@@ -88,7 +94,23 @@ function progressOf(row: Row): HandoverProgress {
   }
 }
 
+/** The person with an id, among those the rows name. */
+type People = (id: number | null) => Actor | null;
+
+async function peopleOf(db: Database | Transaction, rows: readonly Row[]): Promise<People> {
+  const ids = rows.flatMap((row) => [row.requestedBy, row.cancelledBy]).filter((id) => id !== null);
+  const found =
+    ids.length === 0
+      ? []
+      : await db
+          .select({ id: actors.id, name: actors.name })
+          .from(actors)
+          .where(inArray(actors.id, ids));
+  return (id) => found.find((actor) => actor.id === id) ?? null;
+}
+
 async function toRecords(db: Database | Transaction, rows: readonly Row[]) {
+  const people = await peopleOf(db, rows);
   const lines =
     rows.length === 0
       ? []
@@ -105,7 +127,7 @@ async function toRecords(db: Database | Transaction, rows: readonly Row[]) {
   return rows.map(
     (row): HandoverRecord => ({
       handover: {
-        ...progressOf(row),
+        ...progressOf(row, people),
         id: row.id,
         occurrenceId: row.occurrenceId,
         handler: row.handlerId,
@@ -114,6 +136,7 @@ async function toRecords(db: Database | Transaction, rows: readonly Row[]) {
         action: row.actionId,
         title: row.actionTitle,
         requestedAt: row.requestedAt,
+        requestedBy: people(row.requestedBy),
         progress: lines
           .filter((line) => line.handoverId === row.id)
           .map((line) => ({ at: line.recordedAt, message: line.message })),
@@ -193,6 +216,7 @@ export async function insertHandover(
     | "actionId"
     | "actionTitle"
     | "timeoutSeconds"
+    | "requestedBy"
   >,
   now: Date,
 ): Promise<number> {

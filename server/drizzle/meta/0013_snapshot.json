@@ -1,5 +1,5 @@
 {
-  "id": "40c6f4a7-7d07-4613-bddf-8c11f5e26fff",
+  "id": "d4944578-84a6-4a8b-990b-95ff3a3fb370",
   "prevId": "4c1ac600-c656-4301-b865-0c2417b4a5ca",
   "version": "7",
   "dialect": "postgresql",
@@ -771,6 +771,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cancelled_by": {
+          "name": "cancelled_by",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "claimed_at": {
           "name": "claimed_at",
           "type": "timestamp with time zone",
@@ -906,6 +918,32 @@
           "tableTo": "occurrences",
           "columnsFrom": [
             "occurrence_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "handovers_requested_by_actors_id_fk": {
+          "name": "handovers_requested_by_actors_id_fk",
+          "tableFrom": "handovers",
+          "tableTo": "actors",
+          "columnsFrom": [
+            "requested_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "handovers_cancelled_by_actors_id_fk": {
+          "name": "handovers_cancelled_by_actors_id_fk",
+          "tableFrom": "handovers",
+          "tableTo": "actors",
+          "columnsFrom": [
+            "cancelled_by"
           ],
           "columnsTo": [
             "id"
