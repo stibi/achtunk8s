@@ -46,9 +46,9 @@ inbox ([below](#teams-notifications)).
   Mark All as Read (⇧⌘K).
 - **Remind Me.** An alert that can wait comes back as unread for you when you say: this
   evening, tomorrow morning, next week, or a date and time you pick.
-- **The pod's CPU beside the alert.** An alert about a pod shows a graph of its CPU per
-  container, with requests and limits, over the last 3 hours (or around a resolved alert),
-  read from your Prometheus, Mimir, Thanos or VictoriaMetrics.
+- **The pod's CPU and memory beside the alert.** An alert about a pod shows graphs of its
+  CPU and memory per container, with requests, limits and OOM kills, over the last 3 hours
+  (or around a resolved alert), read from your Prometheus, Mimir, Thanos or VictoriaMetrics.
 - **Who did it.** Everyone signs in, and an alert's history names who silenced it, ended
   its silence or set a reminder.
 - **Resends resurface.** An alert still firing after an hour comes back as *resent*,
@@ -88,7 +88,7 @@ Alertmanager ──webhook──▶ server ──▶ PostgreSQL
      ▲                      │
      └── silences, alerts ──┤  REST API (OpenAPI)
 Grafana IRM ◀── heartbeats ─┤
-Prometheus  ◀── pod CPU ────┤  (or Mimir, Thanos, VictoriaMetrics)
+Prometheus  ◀── pod graphs ─┤  (or Mimir, Thanos, VictoriaMetrics)
                             ▼
           macOS app (change stream over SSE; polls as a fallback)
 ```
@@ -332,17 +332,25 @@ them are signed with a key that only the release workflow holds, and the app ref
 anything else as *Update Rejected*. The updater is [Sparkle](https://sparkle-project.org)
 ([ADR 0021](docs/adr/0021-in-app-updates.md)).
 
-## The alerted pod's CPU
+## The alerted pod's CPU and memory
 
-![An alert's details with the CPU graph of its pod: usage over the last 3 hours climbing to the limit, the request and limit as dashed lines, the time the alert fired marked](docs/media/pod-cpu.png)
+![An alert's details with the CPU and memory graphs of its pod side by side: CPU over the last 3 hours climbing to the limit, memory steady under it, the requests and limits as dashed lines, the time the alert fired marked on both](docs/media/pod-graphs.png)
 
 When an alert names a pod (its `namespace` and `pod` labels, as the kubernetes-mixin
-alerts do), its details show the pod's CPU per container under the summary: the last
+alerts do), its details show the pod's CPU and memory per container under the summary,
+side by side when the pane is wide enough and one under the other when it isn't: the last
 3 hours while it fires, and for a resolved one from 2½ hours before it started to half an
-hour after it ended. The request and limit are dashed lines (from kube-state-metrics), the
-time the alert fired is marked, and where a pod's samples stop, after an OOM kill or an
-eviction, the graph says so. Hover for the values. While the alert fires, the graph
-refreshes every minute.
+hour after it ended. The requests and limits are dashed lines (from kube-state-metrics),
+the time the alert fired is marked, and where a pod's samples stop, after an OOM kill or an
+eviction, the graphs say so. Hovering one shows the values at that time in both. While the
+alert fires, both refresh every minute.
+
+![A crash-looping pod's memory climbing to its 256 MiB limit three times, crossed where it was OOM-killed each time, under its CPU graph](docs/media/pod-memory-oom.png)
+
+Memory is the working set, what the kubelet evicts on and what reaches the limit when the
+kernel kills the container. A cross marks each OOM kill where the container's samples
+stopped, when kube-state-metrics says the container restarted after one (a pod that is
+replaced rather than restarted shows only where its samples end).
 
 The server asks the instance's metrics backend (`METRICS`), never the app: it builds the
 query from the alert's labels, so the API is no PromQL proxy, and it reuses an answer for
@@ -467,8 +475,8 @@ pnpm --dir server run notify:preview --config notifications.json --format paymen
 
 ## Roadmap
 
-- **More graphs of the alerted resource** (planned): the pod's memory, a node's, a
-  deployment's pods, and a time span to choose. The CPU graph above is the first.
+- **More graphs of the alerted resource** (planned): a node's, a deployment's pods, and a
+  time span to choose. The pod's CPU and memory above are the first.
 - **Dead man's switch** (planned). A witness outside the cluster the inbox runs in, which
   alerts when expected heartbeats *stop*: silence otherwise looks like health. The
   inbox would send a deep heartbeat (each Watchdog seen, time of the last ingest) and show
@@ -508,7 +516,7 @@ docker run -p 8080:8080 \
 | `IRM_API_URL`, `IRM_API_TOKEN` | Optional, together: the Grafana IRM heartbeat on Home tiles. |
 | `NOTIFICATION_DESTINATIONS` | Optional JSON: destination name → `{ "kind": "teams-webhook", "url" }`, a Teams Workflows webhook. The URL is a credential, so set it from a secret. |
 | `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
-| `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU graph in an alert about a pod. Holds credentials, so set it from a secret. |
+| `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU and memory graphs in an alert about a pod. Holds credentials, so set it from a secret. |
 | `AUTH_REQUIRED` | Default `true`: the app's API needs a signed-in device. `false` only while moving an existing server to sign-in: devices that aren't signed in are served too. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Defaults `0.0.0.0`, `8080`. |
 

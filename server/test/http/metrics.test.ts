@@ -1,35 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MetricsBackend } from "../../src/services/metrics.ts";
 import { unreachableUrl } from "../alertmanager-stub.ts";
-import { crashLoop, deliver, getJson, targetDown } from "../api.ts";
-import { appWithDatabase, type TestAppOptions } from "../app.ts";
+import { getJson } from "../api.ts";
+import { appWithAlerts, at, backendFor, now, samples, windowStart } from "../metrics-app.ts";
 import { type PrometheusStub, startPrometheusStub } from "../prometheus-stub.ts";
-
-// crashLoop fires at 08:15:30 for the pod example-prod/api-7c9d8b6f5-x2k4q; targetDown names
-// no pod. Both are delivered to the instance "lab".
-const now = new Date("2026-10-13T09:00:20Z");
-const windowStart = Date.parse("2026-10-13T06:00:00Z") / 1000;
-
-function backendFor(
-  stub: PrometheusStub,
-  extra: Partial<MetricsBackend> = {},
-): Record<string, MetricsBackend> {
-  return { lab: { url: stub.url, auth: null, headers: {}, matchers: {}, ...extra } };
-}
-
-async function appWithAlerts(options: TestAppOptions = {}) {
-  const { app, services } = await appWithDatabase({ now: () => now, ...options });
-  await deliver(services, [crashLoop, targetDown], "2026-10-13T08:30:00Z", "ops", "lab");
-  const { body } = await getJson(app, "/api/occurrences");
-  const idOf = (title: string) =>
-    body.occurrences.find((occurrence: { title: string }) => occurrence.title === title)
-      .id as number;
-  return { app, pod: idOf(crashLoop.title), noPod: idOf(targetDown.title) };
-}
-
-/** A minute's samples from the window's start. */
-const samples = (...values: string[]): [number, string][] =>
-  values.map((value, index) => [windowStart + index * 60, value]);
 
 function answerLikeKubernetes(stub: PrometheusStub) {
   stub.answer = (promql) => {
@@ -49,11 +22,14 @@ function answerLikeKubernetes(stub: PrometheusStub) {
 const graphUrl = (id: number) => `/api/occurrences/${id}/metrics/pod-cpu`;
 
 describe("GET /api/occurrences/{id} metricPanels", () => {
-  it("offers pod-cpu for an alert about a pod on an instance with a metrics backend", async () => {
+  it("offers pod-cpu and pod-memory for an alert about a pod on an instance with a metrics backend", async () => {
     const stub = await startPrometheusStub();
     const { app, pod, noPod } = await appWithAlerts({ metrics: backendFor(stub) });
 
-    expect((await getJson(app, `/api/occurrences/${pod}`)).body.metricPanels).toEqual(["pod-cpu"]);
+    expect((await getJson(app, `/api/occurrences/${pod}`)).body.metricPanels).toEqual([
+      "pod-cpu",
+      "pod-memory",
+    ]);
     expect((await getJson(app, `/api/occurrences/${noPod}`)).body.metricPanels).toEqual([]);
     expect(stub.requests).toEqual([]);
   });
@@ -74,7 +50,6 @@ describe("GET /api/occurrences/{id}/metrics/pod-cpu", () => {
     const { status, body } = await getJson(app, graphUrl(pod));
 
     expect(status).toBe(200);
-    const at = (minutes: number) => new Date((windowStart + minutes * 60) * 1000).toISOString();
     expect(body).toEqual({
       panel: "pod-cpu",
       unit: "cores",

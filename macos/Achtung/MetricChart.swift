@@ -3,13 +3,18 @@ import AchtungDomain
 import Charts
 import SwiftUI
 
-/// The plot of `PodCPUGraph`: each container's usage as a line over a soft area, the
-/// references dashed, the alert's span shaded, and a crosshair with the values on hover.
-struct PodCPUChart: View {
+/// The plot of a `MetricGraphCard`: each container's usage as a line over a soft area, the
+/// references dashed, OOM kills crossed, the alert's span shaded, and a crosshair with the
+/// values on hover. The hovered time is shared with the alert's other graphs.
+struct MetricChart: View {
+    /// The value axis' labels' width, the same in every graph, so graphs one under the
+    /// other have their time axes aligned.
+    private static let valueLabelWidth: CGFloat = 52
+
     let graph: MetricGraph
     let alert: IncomingAlert
+    @Binding var hovered: Date?
 
-    @State private var hovered: Date?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var references: [MetricGraph.Series] {
@@ -34,11 +39,21 @@ struct PodCPUChart: View {
             ForEach(drawnReferences, id: \.role) { series in
                 referenceMarks(series)
             }
+            ForEach(graph.oomKills, id: \.self) { kill in
+                PointMark(x: .value("Time", kill.time), y: .value("Usage", kill.value))
+                    .foregroundStyle(color(of: kill.name))
+                    .symbol(OOMKillSymbol())
+                    .symbolSize(60)
+            }
             if let endedAt = graph.endedAt {
                 RuleMark(x: .value("Time", endedAt))
                     .foregroundStyle(.secondary)
                     .lineStyle(StrokeStyle(lineWidth: 1, dash: [1, 3]))
-                    .annotation(position: labelSide(endedAt), alignment: .top, spacing: 4) {
+                    // At the plot's foot when the alert's own label is close by at its top.
+                    .annotation(
+                        position: labelSide(endedAt),
+                        alignment: isNearAlertLabel(endedAt) ? .bottom : .top, spacing: 4
+                    ) {
                         Text("No data after \(endedAt.formatted(date: .omitted, time: .shortened))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -57,13 +72,11 @@ struct PodCPUChart: View {
             }
         }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
-                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                AxisValueLabel {
-                    if let cores = value.as(Double.self) {
-                        Text(CPUFormat.axisLabel(cores, axisTop: axisTop))
-                            .monospacedDigit()
-                    }
+            if let ticks = graph.unit.axisTicks(top: axisTop) {
+                AxisMarks(position: .leading, values: ticks) { valueMark($0) }
+            } else {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) {
+                    valueMark($0)
                 }
             }
         }
@@ -84,8 +97,19 @@ struct PodCPUChart: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: graph)
-        .accessibilityChartDescriptor(PodCPUChartDescriptor(graph: graph, axisTop: axisTop))
-        .accessibilityLabel("CPU of pod \(alert.labels["pod"] ?? "")")
+        .accessibilityChartDescriptor(MetricChartDescriptor(graph: graph, axisTop: axisTop))
+        .accessibilityLabel("\(graph.panel.title) of pod \(alert.labels["pod"] ?? "")")
+    }
+
+    @AxisMarkBuilder private func valueMark(_ value: AxisValue) -> some AxisMark {
+        AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+        AxisValueLabel {
+            if let number = value.as(Double.self) {
+                Text(graph.unit.axisLabel(number, axisTop: axisTop))
+                    .monospacedDigit()
+                    .frame(width: Self.valueLabelWidth, alignment: .trailing)
+            }
+        }
     }
 
     /// A rule's label goes to its right, or to its left near the plot's right edge, so it
@@ -93,6 +117,27 @@ struct PodCPUChart: View {
     private func labelSide(_ date: Date) -> AnnotationPosition {
         date.timeIntervalSince(graph.start) < graph.end.timeIntervalSince(graph.start) * 0.8
             ? .trailing : .leading
+    }
+
+    /// "Fired" goes inside the alert's span, unless the span is too short to hold it and
+    /// "Resolved" both: then before it.
+    private var firedLabelSide: AnnotationPosition {
+        let window = graph.end.timeIntervalSince(graph.start)
+        if let endsAt = alert.endsAt, endsAt <= graph.end,
+            endsAt.timeIntervalSince(alert.startsAt) < window * 0.2,
+            alert.startsAt.timeIntervalSince(graph.start) > window * 0.2
+        {
+            return .leading
+        }
+        return labelSide(alert.startsAt)
+    }
+
+    /// True when the alert's "Fired" or "Resolved" label, at the plot's top, is near `date`.
+    private func isNearAlertLabel(_ date: Date) -> Bool {
+        let near = graph.end.timeIntervalSince(graph.start) * 0.2
+        return [alert.startsAt, alert.endsAt].contains {
+            $0.map { abs($0.timeIntervalSince(date)) < near } ?? false
+        }
     }
 
     /// The time under the pointer, snapped to the step's points; nil outside the plot.
@@ -120,7 +165,7 @@ struct PodCPUChart: View {
             RuleMark(x: .value("Fired", alert.startsAt))
                 .foregroundStyle(alert.severity.color.opacity(0.7))
                 .lineStyle(StrokeStyle(lineWidth: 1))
-                .annotation(position: labelSide(alert.startsAt), alignment: .top, spacing: 4) {
+                .annotation(position: firedLabelSide, alignment: .top, spacing: 4) {
                     Text("Fired")
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(alert.severity.color)
@@ -144,7 +189,7 @@ struct PodCPUChart: View {
             let id = "\(series.name) \(index)"
             ForEach(segment, id: \.time) { point in
                 AreaMark(
-                    x: .value("Time", point.time), y: .value("CPU", point.value),
+                    x: .value("Time", point.time), y: .value("Usage", point.value),
                     series: .value("Series", id), stacking: .unstacked
                 )
                 .foregroundStyle(
@@ -154,7 +199,7 @@ struct PodCPUChart: View {
                 )
                 .interpolationMethod(.monotone)
                 LineMark(
-                    x: .value("Time", point.time), y: .value("CPU", point.value),
+                    x: .value("Time", point.time), y: .value("Usage", point.value),
                     series: .value("Series", id)
                 )
                 .foregroundStyle(color)
@@ -163,7 +208,7 @@ struct PodCPUChart: View {
             }
             // A lone sample draws no line: a dot instead.
             if segment.count == 1, let point = segment.first {
-                PointMark(x: .value("Time", point.time), y: .value("CPU", point.value))
+                PointMark(x: .value("Time", point.time), y: .value("Usage", point.value))
                     .foregroundStyle(color)
                     .symbolSize(12)
             }
@@ -175,7 +220,7 @@ struct PodCPUChart: View {
         ForEach(Array(graph.segments(of: series).enumerated()), id: \.offset) { index, segment in
             ForEach(segment, id: \.time) { point in
                 LineMark(
-                    x: .value("Time", point.time), y: .value("CPU", point.value),
+                    x: .value("Time", point.time), y: .value("Reference", point.value),
                     series: .value("Series", "\(series.role) \(index)")
                 )
                 .foregroundStyle(Color.gray)
@@ -194,10 +239,12 @@ struct PodCPUChart: View {
                 position: .trailing, alignment: .top, spacing: 8,
                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
             ) {
-                HoverReadout(date: date, values: values, names: graph.usage.map(\.name))
+                MetricHoverReadout(
+                    date: date, values: values, kills: graph.oomKills(at: date).map(\.name),
+                    names: graph.usage.map(\.name), unit: graph.unit)
             }
         ForEach(values, id: \.name) { value in
-            PointMark(x: .value("Time", date), y: .value("CPU", value.value))
+            PointMark(x: .value("Time", date), y: .value("Usage", value.value))
                 .foregroundStyle(color(of: value.name))
                 .symbolSize(28)
         }
@@ -208,43 +255,8 @@ struct PodCPUChart: View {
     }
 }
 
-/// The hover's box: the time, then each container's value in its colour.
-private struct HoverReadout: View {
-    let date: Date
-    let values: [(name: String, value: Double)]
-    /// Every container in order, for the colours.
-    let names: [String]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(date.formatted(date: .omitted, time: .shortened))
-                .font(.caption.weight(.semibold))
-            if values.isEmpty {
-                Text("No data")
-                    .foregroundStyle(.secondary)
-            }
-            ForEach(values, id: \.name) { value in
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(ContainerPalette.color(names.firstIndex(of: value.name) ?? 0))
-                        .frame(width: 6, height: 6)
-                    Text(value.name)
-                    Spacer(minLength: 10)
-                    Text(CPUFormat.value(value.value))
-                        .monospacedDigit()
-                }
-            }
-        }
-        .font(.caption)
-        .padding(8)
-        .fixedSize()
-        .background(.regularMaterial, in: .rect(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5) }
-    }
-}
-
 /// The graph for VoiceOver's audio graph and data table: one series per container.
-private struct PodCPUChartDescriptor: AXChartDescriptorRepresentable {
+private struct MetricChartDescriptor: AXChartDescriptorRepresentable {
     let graph: MetricGraph
     let axisTop: Double
 
@@ -254,11 +266,14 @@ private struct PodCPUChartDescriptor: AXChartDescriptorRepresentable {
             range: graph.start.timeIntervalSince1970...graph.end.timeIntervalSince1970,
             gridlinePositions: []
         ) { Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
-        let cpu = AXNumericDataAxisDescriptor(
-            title: "CPU", range: 0...axisTop, gridlinePositions: []
-        ) { CPUFormat.value($0) }
+        let value = AXNumericDataAxisDescriptor(
+            title: graph.panel.title, range: 0...axisTop, gridlinePositions: []
+        ) { [unit = graph.unit] in unit.value($0) }
+        let kills = graph.oomKillCount
         return AXChartDescriptor(
-            title: "CPU per container", summary: nil, xAxis: time, yAxis: cpu, additionalAxes: [],
+            title: "\(graph.panel.title) per container",
+            summary: kills > 0 ? "OOM-killed \(kills) times" : nil, xAxis: time, yAxis: value,
+            additionalAxes: [],
             series: graph.usage.map { series in
                 AXDataSeriesDescriptor(
                     name: series.name, isContinuous: true,

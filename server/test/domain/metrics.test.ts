@@ -50,8 +50,8 @@ describe("podOf", () => {
 });
 
 describe("panelsFor", () => {
-  it("offers pod-cpu for an alert about a pod, nothing otherwise", () => {
-    expect(panelsFor(podLabels)).toEqual(["pod-cpu"]);
+  it("offers pod-cpu and pod-memory for an alert about a pod, nothing otherwise", () => {
+    expect(panelsFor(podLabels)).toEqual(["pod-cpu", "pod-memory"]);
     expect(panelsFor({ alertname: "TargetDown", namespace: "example-prod" })).toEqual([]);
   });
 });
@@ -165,9 +165,47 @@ describe("panelQueries", () => {
     expect(usage?.promql).toContain('pod="a\\"} or vector(1) or up{a=\\"\\\\\\n"');
   });
 
-  it("is none for an alert without a pod", () => {
-    expect(panelQueries("pod-cpu", { namespace: "x" }, {}, window)).toBeNull();
+  it("asks for the pod's memory working set per container, its requests and limits, and its OOM kills", () => {
+    expect(panelQueries("pod-memory", podLabels, { cluster: "lab" }, window)).toEqual([
+      {
+        role: "usage",
+        promql:
+          'sum by (container) (container_memory_working_set_bytes{cluster="lab", namespace="example-prod", pod="api-0", container!="", image!=""})',
+        nameLabel: "container",
+      },
+      {
+        role: "request",
+        promql:
+          'sum by (container) (kube_pod_container_resource_requests{cluster="lab", namespace="example-prod", pod="api-0", resource="memory"})',
+        nameLabel: "container",
+      },
+      {
+        role: "limit",
+        promql:
+          'sum by (container) (kube_pod_container_resource_limits{cluster="lab", namespace="example-prod", pod="api-0", resource="memory"})',
+        nameLabel: "container",
+      },
+      {
+        role: "oom-kill",
+        promql:
+          'max by (container) (kube_pod_container_status_restarts_total{cluster="lab", namespace="example-prod", pod="api-0"} - kube_pod_container_status_restarts_total{cluster="lab", namespace="example-prod", pod="api-0"} offset 60s) > 0' +
+          ' and on (container) max by (container) (kube_pod_container_status_last_terminated_reason{cluster="lab", namespace="example-prod", pod="api-0", reason="OOMKilled"}) > 0',
+        nameLabel: "container",
+      },
+    ]);
   });
+
+  it("looks for a restart within one step, so each shows at one point", () => {
+    const queries = panelQueries("pod-memory", podLabels, {}, { ...window, stepSeconds: 600 });
+    expect(queries?.find((query) => query.role === "oom-kill")?.promql).toContain("offset 600s");
+  });
+
+  it.each(["pod-cpu", "pod-memory"] as const)(
+    "is none for %s of an alert without a pod",
+    (panel) => {
+      expect(panelQueries(panel, { namespace: "x" }, {}, window)).toBeNull();
+    },
+  );
 });
 
 describe("promqlString", () => {
@@ -206,6 +244,22 @@ describe("graphOf", () => {
       "sidecar/usage",
     ]);
     expect(graph).toMatchObject({ panel: "pod-cpu", unit: "cores", window, truncated: false });
+  });
+
+  it("keeps a container's OOM kills after its limit, in bytes for pod-memory", () => {
+    const graph = graphOf("pod-memory", window, [
+      series("api", "oom-kill", 1),
+      series("api", "limit", 512),
+      series("api", "usage", 500),
+      series("gone", "oom-kill", 1),
+    ]);
+
+    expect(graph.series.map((one) => `${one.name}/${one.role}`)).toEqual([
+      "api/usage",
+      "api/limit",
+      "api/oom-kill",
+    ]);
+    expect(graph.unit).toBe("bytes");
   });
 
   it("keeps the busiest containers when there are too many", () => {

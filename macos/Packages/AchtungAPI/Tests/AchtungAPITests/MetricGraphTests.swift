@@ -12,8 +12,8 @@ import Testing
     let detail = try await AchtungServer(baseURL: URL(filePath: "/"), transport: transport)
         .occurrence(id: 9)
 
-    // "pod-memory" is a panel of a newer server: left out, not an error.
-    #expect(detail.metricPanels == [.podCPU])
+    // "pod-disk" is a panel of a newer server: left out, not an error.
+    #expect(detail.metricPanels == [.podCPU, .podMemory])
 }
 
 @Test func aServerBeforeGraphsListsNone() async throws {
@@ -26,11 +26,15 @@ import Testing
     #expect(detail.metricPanels.isEmpty)
 }
 
-private func server(_ status: Int, _ fixture: String, log: RequestLog? = nil) -> AchtungServer {
+private func server(
+    _ status: Int, _ fixture: String, panel: String = "pod-cpu", log: RequestLog? = nil
+) -> AchtungServer {
     AchtungServer(
         baseURL: URL(filePath: "/"),
         transport: StubTransport(
-            routes: ["/api/occurrences/9/metrics/pod-cpu": .init(status: status, fixture: fixture)],
+            routes: [
+                "/api/occurrences/9/metrics/\(panel)": .init(status: status, fixture: fixture)
+            ],
             log: log))
 }
 
@@ -50,6 +54,19 @@ private func server(_ status: Int, _ fixture: String, log: RequestLog? = nil) ->
     #expect(graph.series.first?.points.map(\.value) == [0.212, 0.248, 0.31])
     #expect(graph.usage.map(\.name) == ["api", "istio-proxy"])
     #expect(!graph.truncated)
+}
+
+@Test func mapsAMemoryGraphInBytesWithItsOOMKills() async throws {
+    let log = RequestLog()
+    let graph = try await server(200, "metric-graph-memory", panel: "pod-memory", log: log)
+        .metricGraph(occurrenceID: 9, panel: .podMemory)
+
+    #expect(await log.paths == ["/api/occurrences/9/metrics/pod-memory"])
+    #expect(graph.panel == .podMemory)
+    #expect(graph.unit == .bytes)
+    #expect(graph.series.map(\.role) == [.usage, .request, .limit, .oomKill])
+    #expect(graph.series.first?.points.map(\.value) == [300, 511, 90].map { $0 * 1_048_576 })
+    #expect(graph.oomKills.map(\.time) == [graph.start.addingTimeInterval(60)])
 }
 
 @Test func anOccurrenceWithoutTheGraphIsNotFound() async {

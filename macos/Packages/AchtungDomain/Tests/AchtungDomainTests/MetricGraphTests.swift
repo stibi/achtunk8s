@@ -110,3 +110,64 @@ private func graph(_ series: [MetricGraph.Series], minutes length: Double = 180)
     #expect(longer.timeTicks(in: try #require(TimeZone(secondsFromGMT: 1800))).first == minutes(30))
     #expect(longer.timeTicks(in: try #require(TimeZone(identifier: "UTC"))).first == minutes(60))
 }
+
+private let mebibyte = 1_048_576.0
+private let gibibyte = 1024 * mebibyte
+
+@Test func anOOMKillIsWhereTheContainersSamplesStoppedBeforeItsRestart() {
+    let memory = graph([
+        series("api", .usage, [300, 480, 510, nil, nil, 90, 200, 505, 120]),
+        series("api", .limit, [512]),
+        // The restarts as the server saw them: after a gap, and within a step.
+        series("api", .oomKill, [nil, nil, nil, nil, nil, 1, nil, nil, 1]),
+        series("proxy", .usage, [10, 10, 10]),
+        series("gone", .oomKill, [1]),
+    ])
+
+    #expect(memory.oomKills.map(\.name) == ["api", "api"])
+    #expect(memory.oomKills.map(\.time) == [minutes(2), minutes(7)])
+    #expect(memory.oomKills.map(\.value) == [510, 505])
+    #expect(memory.oomKills(at: minutes(6.8)).map(\.name) == ["api"])
+    #expect(memory.oomKills(at: minutes(6)).isEmpty)
+    #expect(memory.references(alertContainer: "api").map(\.role) == [.limit])
+}
+
+@Test func memoryReadsInBinaryUnits() {
+    #expect(MemoryFormat.value(412 * mebibyte) == "412 MiB")
+    #expect(MemoryFormat.value(9.77 * mebibyte) == "9.77 MiB")
+    #expect(MemoryFormat.value(1.5 * gibibyte) == "1.5 GiB")
+    #expect(MemoryFormat.value(512 * 1024) == "512 KiB")
+    #expect(MemoryFormat.value(0) == "0 B")
+}
+
+@Test func theMemoryAxisCountsInPowersOfTwoOfOneUnit() {
+    #expect(
+        MemoryFormat.axisTicks(top: 600 * mebibyte)
+            == [0, 128, 256, 384, 512].map { $0 * mebibyte })
+    #expect(
+        MemoryFormat.axisTicks(top: 1.15 * gibibyte)
+            == [0, 0.25, 0.5, 0.75, 1].map { $0 * gibibyte })
+    #expect(MemoryFormat.axisLabel(256 * mebibyte, axisTop: 600 * mebibyte) == "256 MiB")
+    #expect(MemoryFormat.axisLabel(0.5 * gibibyte, axisTop: 1.15 * gibibyte) == "0.5 GiB")
+    #expect(MemoryFormat.axisLabel(0, axisTop: 600 * mebibyte) == "0")
+}
+
+@Test func eachUnitReadsInItsOwnFormat() {
+    #expect(MetricGraph.Unit.cores.value(0.25) == "250m")
+    #expect(MetricGraph.Unit.bytes.value(412 * mebibyte) == "412 MiB")
+    #expect(MetricGraph.Unit.cores.axisTicks(top: 1) == nil)
+    #expect(MetricGraph.Unit.bytes.axisLabel(128 * mebibyte, axisTop: 600 * mebibyte) == "128 MiB")
+}
+
+@Test func killsWithoutASampleBetweenThemStayApartAndCountEveryRestart() {
+    let memory = graph([
+        series("api", .usage, [200, 250]),
+        // Killed again and again within seconds of each start, before another sample;
+        // the last step saw two restarts.
+        series("api", .oomKill, [nil, nil, nil, 1, nil, 2]),
+    ])
+
+    #expect(memory.oomKills.map(\.time) == [minutes(1), minutes(5)])
+    #expect(memory.oomKills.map(\.value) == [250, 250])
+    #expect(memory.oomKillCount == 3)
+}

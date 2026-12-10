@@ -263,7 +263,7 @@ The identity below is a contract that features build on
     reads as nobody.
   - `GET /api/occurrences/{id}/metrics/{panel}` ([ADR 0026](adr/0026-metrics-of-the-alerted-resource.md),
     proposed): a graph of what the alert is about, from its instance's metrics backend
-    (`METRICS`). `panel` is one of a fixed set, `pod-cpu` for now; the occurrence's detail
+    (`METRICS`). `panel` is one of a fixed set, `pod-cpu` and `pod-memory`; the occurrence's detail
     lists the ones it has as `metricPanels` (strings, so an older client skips new ones).
     `domain/metrics.ts` holds the panels: which labels each needs (`podOf`: `namespace`
     and `pod`), its queries, built from the labels with escaped equality matchers plus the
@@ -273,7 +273,9 @@ The identity below is a contract that features build on
     (`/api/v1/query_range`, 10 s timeout, at most 200 series); `services/metrics.ts`
     reuses an answer for 30 seconds per query and window through `cachedRead`, at most 200
     of them. `pod-cpu` is each container's CPU rate with its requests and limits, the 10
-    busiest containers. 404 for an occurrence without that panel, 502 when the backend
+    busiest containers; `pod-memory` (built by the same `podPanel`) their memory working
+    set, requests and limits, and `oom-kill` series: the steps in which kube-state-metrics
+    saw a container restart while its last termination was `OOMKilled`. 404 for an occurrence without that panel, 502 when the backend
     fails, with a reason that names no host.
   - `POST /api/alertmanagers/{instance}/silences` with `{ "fingerprints": [...],
     "durationSeconds": ... }`: silences each of the Alertmanager's alerts, found by
@@ -499,21 +501,28 @@ The identity below is a contract that features build on
   A reminder set or cancelled on another Mac doesn't move `lastEventAt`, so, like a
   silence's end, it shows here on the next refresh only for alerts on the newest page,
   which every refresh re-reads; for older ones, when their list is loaded again.
-- The alerted pod's CPU (ADR 0026, proposed). When the detail lists `pod-cpu` in
-  `metricPanels`, the detail pane shows a card under the summary and the actions
-  (`PodCPUGraph`, with the Swift Charts plot in `PodCPUChart`): each container's usage as a
+- The alerted pod's CPU and memory (ADR 0026, proposed). For the panels the detail lists in
+  `metricPanels`, the detail pane shows `AlertGraphs` under the summary and the actions: one
+  card per panel (`MetricGraphCard`, with the Swift Charts plot in `MetricChart`), side by
+  side when each gets 340 points (`GraphRow`, a `Layout`, as tall as the tallest so the
+  plots line up), else one under the other, where a fixed width for the value axis' labels
+  keeps the time axes aligned. Each shows each container's usage as a
   line over a soft area, the request and limit of the alert's own container (its
   `container` label) or of the only one as quiet dashed lines, the alert's firing span
   shaded in its severity's colour with "Fired" and "Resolved" marked, and "No data after …"
-  where the samples stop well before the window's end (a pod gone). Values read in
-  millicores below a core and cores above; time ticks fall on round times. Hovering shows a
-  crosshair with each container's value; VoiceOver gets an audio graph
-  (`AXChartDescriptor`). The plot keeps its height while loading, empty ("No CPU data for
-  this pod in this window") or failed, so nothing below it moves. While the alert fires
-  and the app is active, it reloads every minute; a failed reload keeps the graph and
-  marks it not updated. `OccurrenceGraphs`, made by the inbox window for its server, loads
-  it; the series maths (segments split at gaps, references, axis top, hover values, ticks,
-  `CPUFormat`) is `MetricGraph` in AchtungDomain. Live's cards have no graph.
+  where the samples stop well before the window's end (a pod gone); memory crosses each OOM
+  kill where the container's samples stopped before the restart the server saw. CPU reads
+  in millicores below a core and cores above, memory in binary units with ticks a power of
+  two apart (`MetricGraph.Unit`); time ticks fall on round times. Hovering either graph
+  shows a crosshair with each container's value, and the OOM kills there, in both;
+  VoiceOver gets an audio graph (`AXChartDescriptor`). A plot keeps its height while
+  loading, empty ("No CPU data for this pod in this window") or failed, so nothing below
+  it moves, and each card shows its own answer, so one failing leaves the other. While the
+  alert fires and the app is active, both reload together every minute; a failed reload
+  keeps the graph and marks it not updated. `OccurrenceGraphs`, made by the inbox window
+  for its server, loads them; the series maths (segments split at gaps, references, OOM
+  kills, axis top, hover values, ticks, `CPUFormat`, `MemoryFormat`) is `MetricGraph` in
+  AchtungDomain. Live's cards have no graph.
 - Search (ADR 0017): the window's search field (⌘F, `InboxSearch`) searches every
   channel 300 ms after typing stops (`GET /api/occurrences` with `q`, `label`, `severity`,
   `instance`). A finished word that names a filter becomes a token: `name=value` (a

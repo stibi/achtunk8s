@@ -79,6 +79,7 @@
   ],
   "metricPanels": [
     "pod-cpu",
-    "pod-memory"
+    "pod-memory",
+    "pod-disk"
   ]
 }

@@ -680,7 +680,8 @@ components:
           type: string
           enum:
             - cores
-          description: "What the values are: CPU cores for pod-cpu"
+            - bytes
+          description: "What the values are: CPU cores for pod-cpu, bytes for pod-memory"
         from:
           type: string
           format: date-time
@@ -709,8 +710,11 @@ components:
                   - usage
                   - request
                   - limit
+                  - oom-kill
                 description: "usage: what was used; request and limit: the Kubernetes request
-                  and limit to read it against"
+                  and limit to read it against; oom-kill (pod-memory): a point
+                  at each step in which the container was restarted after an OOM
+                  kill, its value how many times"
               points:
                 type: array
                 items:
@@ -731,8 +735,8 @@ components:
               - name
               - role
               - points
-          description: By name, then usage, request, limit. Without usage there are no
-            series
+          description: By name, then usage, request, limit, oom-kill. Without usage there
+            are no series
         truncated:
           type: boolean
           description: "True when series were left out: only the 10 with the highest usage
@@ -1771,7 +1775,8 @@ paths:
         - client
       description: "The server builds the query from the alert's labels and the panel:
         pod-cpu is the CPU usage of each container of the alert's pod (its
-        namespace and pod labels), with their requests and limits. The window:
+        namespace and pod labels), with their requests and limits; pod-memory
+        their memory working set, requests, limits and OOM kills. The window:
         for a firing alert the last 3 hours; for a resolved one from 2.5 hours
         before it started to 30 minutes after it ended or now, at least 3 hours
         and at most a day. Answers are reused for 30 seconds (ADR 0026). 404: no
@@ -1790,6 +1795,7 @@ paths:
             type: string
             enum:
               - pod-cpu
+              - pod-memory
           in: path
           name: panel
           required: true

@@ -5,11 +5,14 @@ import type { AlertState } from "./alert.ts";
 // an occurrence; the queries are built here, from the alert's labels, never from the client.
 
 /** A graph the client can ask for, by name. */
-export type MetricPanelId = "pod-cpu";
-export const metricPanelIds = ["pod-cpu"] as const satisfies readonly MetricPanelId[];
+export type MetricPanelId = "pod-cpu" | "pod-memory";
+export const metricPanelIds = ["pod-cpu", "pod-memory"] as const satisfies readonly MetricPanelId[];
 
-/** What a series in a panel is: what was used, or the request or limit to read it against. */
-type SeriesRole = "usage" | "request" | "limit";
+/**
+ * What a series in a panel is: what was used, the request or limit to read it against, or
+ * when the container was OOM-killed (a point at each step in which it was).
+ */
+type SeriesRole = "usage" | "request" | "limit" | "oom-kill";
 
 /** A pod an alert names with its `namespace` and `pod` labels. */
 export interface Pod {
@@ -104,7 +107,7 @@ export interface PanelQuery {
 
 /** A panel: which alerts it is for, its unit, and its queries for one of them. */
 interface PanelDefinition {
-  readonly unit: "cores";
+  readonly unit: "cores" | "bytes";
   /** The queries for the alert, adding `matchers` to every selector; null when it doesn't apply. */
   queriesFor(
     labels: Readonly<Record<string, string>>,
@@ -113,44 +116,94 @@ interface PanelDefinition {
   ): readonly PanelQuery[] | null;
 }
 
-const panels: Readonly<Record<MetricPanelId, PanelDefinition>> = {
-  "pod-cpu": {
-    unit: "cores",
+/** Builds a selector's matchers for the pod, the configured ones first. */
+type PodSelector = (extra: readonly string[]) => string;
+
+/**
+ * A panel of the alert's pod, one series per container (ADR 0026): `usage` from cAdvisor,
+ * with the selector's matchers in place of `{}`; the requests and limits of `resource`; and
+ * `more`, the panel's other queries.
+ */
+function podPanel(
+  unit: PanelDefinition["unit"],
+  resource: "cpu" | "memory",
+  usage: (selector: PodSelector, window: MetricWindow) => string,
+  more: (selector: PodSelector, window: MetricWindow) => readonly PanelQuery[] = () => [],
+): PanelDefinition {
+  return {
+    unit,
     queriesFor(labels, matchers, window) {
       const pod = podOf(labels);
       if (pod === null) {
         return null;
       }
-      const selector = (extra: readonly string[]) =>
+      const selector: PodSelector = (extra) =>
         matcherList({ ...matchers, namespace: pod.namespace, pod: pod.pod }, extra);
-      // cAdvisor's series per container, as the kubernetes-mixin's recording rule takes them:
-      // container "" is the pod's own cgroup, and no image the pause container. The rate
-      // window covers at least one step, so no sample falls between two points, and 3
-      // minutes, so a 1-minute scrape still has 3 samples.
-      const usage = selector(['container!=""', 'image!=""']);
-      const rateWindow = Math.max(180, window.stepSeconds);
-      const resource = selector(['resource="cpu"']);
+      const requested = selector([`resource=${promqlString(resource)}`]);
       return [
-        {
-          role: "usage",
-          promql: `sum by (container) (rate(container_cpu_usage_seconds_total{${usage}}[${rateWindow}s]))`,
-          nameLabel: "container",
-        },
+        { role: "usage", promql: usage(selector, window), nameLabel: "container" },
         // From kube-state-metrics; absent there, the graph has no reference lines.
         {
           role: "request",
-          promql: `sum by (container) (kube_pod_container_resource_requests{${resource}})`,
+          promql: `sum by (container) (kube_pod_container_resource_requests{${requested}})`,
           nameLabel: "container",
         },
         {
           role: "limit",
-          promql: `sum by (container) (kube_pod_container_resource_limits{${resource}})`,
+          promql: `sum by (container) (kube_pod_container_resource_limits{${requested}})`,
           nameLabel: "container",
         },
+        ...more(selector, window),
       ];
     },
-  },
+  };
+}
+
+// cAdvisor's series per container, as the kubernetes-mixin's recording rules take them:
+// container "" is the pod's own cgroup, and no image the pause container.
+const containers = ['container!=""', 'image!=""'];
+
+const panels: Readonly<Record<MetricPanelId, PanelDefinition>> = {
+  // The rate window covers at least one step, so no sample falls between two points, and 3
+  // minutes, so a 1-minute scrape still has 3 samples.
+  "pod-cpu": podPanel(
+    "cores",
+    "cpu",
+    (selector, window) =>
+      `sum by (container) (rate(container_cpu_usage_seconds_total{${selector(containers)}}[${Math.max(180, window.stepSeconds)}s]))`,
+  ),
+  // The working set (usage less the page cache the kernel can drop) is what the kubelet
+  // evicts on, and what reaches the limit when the kernel OOM-kills the container. RSS leaves
+  // out the active page cache and tmpfs the container is charged for, so a container can be
+  // killed with its RSS well under the limit.
+  "pod-memory": podPanel(
+    "bytes",
+    "memory",
+    (selector) =>
+      `sum by (container) (container_memory_working_set_bytes{${selector(containers)}})`,
+    (selector, window) => [
+      {
+        role: "oom-kill",
+        promql: oomKillsQuery(selector([]), selector(['reason="OOMKilled"']), window),
+        nameLabel: "container",
+      },
+    ],
+  ),
 };
+
+/**
+ * The steps in which a container restarted while its last termination was an OOM kill, from
+ * kube-state-metrics: its restart count against a step before, so each restart is at one
+ * point, however often the backend scrapes. A pod that isn't restarted (replaced, or a Job's)
+ * shows none; its samples end instead. `max`, as a count scraped twice is still one restart.
+ */
+function oomKillsQuery(pod: string, oomKilled: string, window: MetricWindow): string {
+  const restarts = `kube_pod_container_status_restarts_total{${pod}}`;
+  return (
+    `max by (container) (${restarts} - ${restarts} offset ${window.stepSeconds}s) > 0` +
+    ` and on (container) max by (container) (kube_pod_container_status_last_terminated_reason{${oomKilled}}) > 0`
+  );
+}
 
 /** The panels that apply to an alert with these labels, in the order to show them. */
 export function panelsFor(labels: Readonly<Record<string, string>>): MetricPanelId[] {
@@ -216,8 +269,8 @@ export const maxNamedSeries = 10;
 
 /**
  * The graph from every query's series: the `maxNamedSeries` busiest names by their highest
- * usage, each with its usage, request and limit, by name. Requests and limits of names
- * without usage are left out: there is nothing to read them against.
+ * usage, each with its usage, request, limit and OOM kills, by name. The other series of
+ * names without usage are left out: there is nothing to read them against.
  */
 export function graphOf(
   panel: MetricPanelId,
@@ -230,7 +283,7 @@ export function graphOf(
     .filter((one) => one.role === "usage" && one.points.length > 0)
     .sort((a, b) => peak(b.points) - peak(a.points) || a.name.localeCompare(b.name));
   const shown = new Set(usage.slice(0, maxNamedSeries).map((one) => one.name));
-  const roles: readonly SeriesRole[] = ["usage", "request", "limit"];
+  const roles: readonly SeriesRole[] = ["usage", "request", "limit", "oom-kill"];
   return {
     panel,
     unit: panels[panel].unit,

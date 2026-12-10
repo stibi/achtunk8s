@@ -25,10 +25,11 @@ time goes by (the scenario's events, resends, repeats), silences set or ended, a
 the ignored alert names.
 
 Graphs (ADR 0026): eu-prod and us-prod have a metrics backend, staging has none. Their
-alerts about a workload's pod have a CPU graph (pod-cpu), made up but believable: a climb to
-the CPU limit before a latency or error alert, a crash-looping pod whose samples break off at
-each restart and end when it's replaced, a busy worker with a sidecar (two containers, so no
-request and limit lines: the alert names neither).
+alerts about a workload's pod have a CPU and a memory graph (pod-cpu, pod-memory), made up
+but believable: a climb to the CPU limit before a latency or error alert, with memory
+steady; a crash-looping pod whose memory climbs to its limit until it's OOM-killed, whose
+samples break off at each restart and end when it's replaced; a busy worker with a sidecar
+(two containers, so no request and limit lines: the alert names neither).
 Sign-in (ADR 0028) is required, as on a real server, unless DEMO_SIGN_IN=optional. Any
 invite code of the right shape signs in (the name typed becomes the demo person's), and
 any well-formed token is accepted, as one of the demo person's devices; demo.sh stores
@@ -65,6 +66,11 @@ def at(minutes):
 
 def iso(time):
     return time.isoformat(timespec="milliseconds").replace("+00:00", "Z") if time else None
+
+
+def parse_iso(text):
+    """A time iso() wrote. Python before 3.11 (the Mac's own) doesn't read a "Z"."""
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
 DESCRIPTIONS = {
@@ -435,7 +441,7 @@ def detail(occurrence_id, now):
     history.sort(key=lambda event: event["recordedAt"])
     others.sort(key=lambda o: o["startsAt"], reverse=True)
     return {"occurrence": described, "events": history, "otherOccurrences": others[:20],
-            "metricPanels": ["pod-cpu"] if cpu_shape(described) else []}
+            "metricPanels": ["pod-cpu", "pod-memory"] if cpu_shape(described) else []}
 
 
 IGNORED = ["InfoInhibitor", "Watchdog"]  # the ignored alert names (Settings)
@@ -715,14 +721,15 @@ def get(path, query, now):
             return 404, {"error": f"Channel {instance}/{channel} not found"}
         return 200, page(matching(occurrences(now, instance, channel, status), query), cursor)
     if match := re.fullmatch(r"/api/occurrences/(\d+)/metrics/([^/]+)", path):
-        if match.group(2) != "pod-cpu":
-            return 400, {"error": "params/panel must be pod-cpu"}
+        panel = match.group(2)
+        if panel not in GRAPHS:
+            return 400, {"error": "params/panel must be one of pod-cpu, pod-memory"}
         found = detail(int(match.group(1)), now)
         if found is None:
             return 404, {"error": "Occurrence not found"}
         if not found["metricPanels"]:
             return 404, {"error": "The occurrence has no such graph"}
-        return 200, cpu_graph(found["occurrence"], now)
+        return 200, GRAPHS[panel](found["occurrence"], now)
     if match := re.fullmatch(r"/api/occurrences/(\d+)", path):
         found = detail(int(match.group(1)), now)
         return (200, found) if found else (404, {"error": "Occurrence not found"})
@@ -750,8 +757,8 @@ def metric_window(described, now):
         end = now
         start = end - datetime.timedelta(hours=3)
     else:
-        starts = datetime.datetime.fromisoformat(described["startsAt"])
-        ends = datetime.datetime.fromisoformat(described["endsAt"])
+        starts = parse_iso(described["startsAt"])
+        ends = parse_iso(described["endsAt"])
         end = min(now, ends + datetime.timedelta(minutes=30))
         start = min(starts - datetime.timedelta(minutes=150), end - datetime.timedelta(hours=3))
         end = min(end, start + datetime.timedelta(hours=24))
@@ -766,8 +773,8 @@ def cpu_graph(described, now):
     """Made-up CPU per container, the same on every reload: noise is seeded by the time."""
     shape = cpu_shape(described)
     start, end, step = metric_window(described, now)
-    fired = datetime.datetime.fromisoformat(described["startsAt"])
-    ended = datetime.datetime.fromisoformat(described["endsAt"]) if described["endsAt"] else None
+    fired = parse_iso(described["startsAt"])
+    ended = parse_iso(described["endsAt"]) if described["endsAt"] else None
     container = "worker" if shape == "worker" else "api"
     request, limit = (0.5, 1.0) if shape == "worker" else (0.25, 0.5)
     main, sidecar, requests, limits = [], [], [], []
@@ -818,6 +825,70 @@ def cpu_graph(described, now):
             "stepSeconds": step, "series": [one for one in series if one["points"]],
             "truncated": False}
 
+
+MIB = 2 ** 20
+
+
+def memory_graph(described, now):
+    """Made-up memory per container, the same on every reload, like cpu_graph's. The
+    crash-looping pod climbs to its limit and is OOM-killed, restarted after each kill."""
+    shape = cpu_shape(described)
+    start, end, step = metric_window(described, now)
+    fired = parse_iso(described["startsAt"])
+    ended = parse_iso(described["endsAt"]) if described["endsAt"] else None
+    container = "worker" if shape == "worker" else "api"
+    # The crash-looping pod's limit is the one its alert's description names.
+    request, limit = {"worker": (768 * MIB, 1024 * MIB), "crashloop": (128 * MIB, 256 * MIB)}.get(
+        shape, (256 * MIB, 512 * MIB))
+    main, sidecar, requests, limits, kills = [], [], [], [], []
+    stopped = False
+    time_ = start
+    while time_ <= end:
+        minutes = (time_ - fired).total_seconds() / 60
+        noise = random.Random(f"mem{described['sourceKey']}{time_.timestamp()}")
+        value = None
+        if shape == "climb":
+            # Steady, with a garbage collector's sawtooth: the CPU is the story here.
+            value = (190 + 14 * ((minutes % 17) / 17) + noise.uniform(-3, 3)) * MIB
+        elif shape == "worker":
+            value = (760 + 120 * math.sin(minutes / 31) + noise.uniform(-10, 10)) * MIB
+        elif shape == "crashloop":
+            # As its CPU: up for 7 minutes of every 9, gone for 2. After the alert fired it
+            # climbs to the limit each time and is killed there; the restart is when the
+            # server sees the kill.
+            if ended and time_ > ended - datetime.timedelta(minutes=4):
+                value = None
+            elif minutes < 0:
+                value = (90 + noise.uniform(-3, 3)) * MIB
+            else:
+                cycle = minutes % 9
+                value = None if cycle > 7 else min(
+                    (90 + cycle / 6 * 170 + noise.uniform(-3, 3)) * MIB,
+                    limit - noise.uniform(1, 3) * MIB)
+        if value is not None:
+            point = {"at": iso(time_), "value": round(value)}
+            if stopped and shape == "crashloop" and minutes > 0:
+                kills.append({"at": point["at"], "value": 1})
+            main.append(point)
+            sidecar.append({"at": point["at"], "value": round((58 + noise.uniform(0, 4)) * MIB)})
+            requests.append({"at": point["at"], "value": request})
+            limits.append({"at": point["at"], "value": limit})
+        stopped = value is None
+        time_ += datetime.timedelta(seconds=step)
+    series = [
+        {"name": container, "role": "usage", "points": main},
+        {"name": container, "role": "request", "points": requests},
+        {"name": container, "role": "limit", "points": limits},
+        {"name": container, "role": "oom-kill", "points": kills},
+    ]
+    if shape == "worker":
+        series.append({"name": "istio-proxy", "role": "usage", "points": sidecar})
+    return {"panel": "pod-memory", "unit": "bytes", "from": iso(start), "to": iso(end),
+            "stepSeconds": step, "series": [one for one in series if one["points"]],
+            "truncated": False}
+
+
+GRAPHS = {"pod-cpu": cpu_graph, "pod-memory": memory_graph}
 
 FIRED_ON_DEMAND = [
     ("eu-prod", "payments", "PaymentsApiDown", "payments-api answers 503 on every request.",

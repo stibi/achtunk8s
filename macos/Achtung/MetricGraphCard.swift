@@ -2,54 +2,41 @@ import AchtungAPI
 import AchtungDomain
 import SwiftUI
 
-/// The CPU of the alert's pod, per container, in a card under the alert's summary and
-/// actions: the last 3 hours of a firing alert, the hours around a resolved one, with the
-/// alert's span shaded, the container's request and limit as dashed lines, and where the
-/// samples stop when the pod is gone. Hovering shows each container's value at that time.
-/// The plot keeps its height whether it's loading, empty, failed or drawn, so nothing
-/// below it moves. While the alert fires and the app is active, it reloads every minute.
-struct PodCPUGraph: View {
+/// One graph of the alert's pod, per container, in a card: its title, the pod and the
+/// window, the legend, and the plot, with the alert's span shaded, the container's request
+/// and limit as dashed lines, and where the samples stop when the pod is gone. The plot
+/// keeps its height whether it's loading, empty, failed or drawn, and stays at the card's
+/// bottom, so cards side by side have their plots level whatever their legends.
+struct MetricGraphCard: View {
     static let plotHeight: CGFloat = 180
-    private static let refreshInterval: Duration = .seconds(60)
 
     let occurrence: Occurrence
+    let panel: MetricPanel
     let load: GraphLoad?
-    let reload: () async -> Void
-
-    @Environment(\.appearsActive) private var appearsActive
+    @Binding var hovered: Date?
 
     private var current: GraphLoad? {
-        load?.occurrenceID == occurrence.id && load?.panel == .podCPU ? load : nil
+        load?.occurrenceID == occurrence.id && load?.panel == panel ? load : nil
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            GraphHeader(occurrence: occurrence, load: current)
+        VStack(alignment: .leading, spacing: 0) {
+            GraphHeader(occurrence: occurrence, panel: panel, load: current)
+            Spacer(minLength: 12)
             plot
                 .frame(height: Self.plotHeight)
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .paneCard()
-        .task(id: [occurrence.id, occurrence.alert.isFiring, appearsActive] as [AnyHashable]) {
-            // In the background, only a first load: no timer while nobody looks.
-            guard appearsActive || current?.graph == nil else { return }
-            await reload()
-            while occurrence.alert.isFiring, appearsActive, !Task.isCancelled {
-                try? await Task.sleep(for: Self.refreshInterval)
-                guard !Task.isCancelled else { return }
-                await reload()
-            }
-        }
     }
 
     @ViewBuilder private var plot: some View {
         if let graph = current?.graph {
             if graph.isEmpty {
-                GraphMessage(
-                    "No CPU data for this pod in this window", systemImage: "chart.xyaxis.line")
+                GraphMessage(panel.noData, systemImage: "chart.xyaxis.line")
             } else {
-                PodCPUChart(graph: graph, alert: occurrence.alert)
+                MetricChart(graph: graph, alert: occurrence.alert, hovered: $hovered)
             }
         } else if let problem = current?.problem {
             GraphMessage(problem.detail, systemImage: "exclamationmark.triangle")
@@ -60,13 +47,36 @@ struct PodCPUGraph: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
-
 }
 
-/// "CPU", the pod and the window on the left, the legend on the right; the legend wraps
-/// below when the card is narrow.
+extension MetricPanel {
+    var title: String {
+        switch self {
+        case .podCPU: "CPU"
+        case .podMemory: "Memory"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .podCPU: "cpu"
+        case .podMemory: "memorychip"
+        }
+    }
+
+    fileprivate var noData: String {
+        switch self {
+        case .podCPU: "No CPU data for this pod in this window"
+        case .podMemory: "No memory data for this pod in this window"
+        }
+    }
+}
+
+/// The panel's title, the pod and the window on the left, the legend on the right; the
+/// legend wraps below when the card is narrow.
 private struct GraphHeader: View {
     let occurrence: Occurrence
+    let panel: MetricPanel
     let load: GraphLoad?
 
     private var graph: MetricGraph? { load?.graph }
@@ -88,7 +98,7 @@ private struct GraphHeader: View {
     private var title: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Label("CPU", systemImage: "cpu")
+                Label(panel.title, systemImage: panel.systemImage)
                     .font(.headline)
                 // The graph stays; this says it's no longer current.
                 if let problem = load?.problem, graph != nil {
@@ -129,8 +139,21 @@ private struct GraphHeader: View {
                 ForEach(references, id: \.role) { series in
                     LegendItem(
                         name: "\(series.role == .request ? "Request" : "Limit") "
-                            + CPUFormat.value(series.points.last?.value ?? 0),
+                            + graph.unit.value(series.points.last?.value ?? 0),
                         color: .secondary, dash: series.role.dash)
+                }
+                if !graph.oomKills.isEmpty {
+                    HStack(spacing: 5) {
+                        OOMKillSymbol()
+                            .fill(.secondary)
+                            .frame(width: 7, height: 7)
+                            .frame(width: 14)
+                        Text(
+                            graph.oomKillCount == 1
+                                ? "OOM-killed" : "OOM-killed \(graph.oomKillCount)×"
+                        )
+                        .foregroundStyle(.secondary)
+                    }
                 }
                 if graph.truncated {
                     Text("Busiest 10 containers")
@@ -196,7 +219,7 @@ extension MetricGraph.Role {
     /// Requests dotted, limits dashed: both quiet next to the usage.
     var dash: [CGFloat]? {
         switch self {
-        case .usage: nil
+        case .usage, .oomKill: nil
         case .request: [2, 3]
         case .limit: [6, 3]
         }

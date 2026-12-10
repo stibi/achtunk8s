@@ -6,7 +6,9 @@ import { errorBody, timestamp } from "./api-schemas.ts";
 const metricGraphBody = z
   .object({
     panel: z.string().describe("The panel asked for, e.g. pod-cpu"),
-    unit: z.enum(["cores"]).describe("What the values are: CPU cores for pod-cpu"),
+    unit: z
+      .enum(["cores", "bytes"])
+      .describe("What the values are: CPU cores for pod-cpu, bytes for pod-memory"),
     from: timestamp.describe("The window's start"),
     to: timestamp.describe("The window's end"),
     stepSeconds: z.int().positive().describe("The time between two points"),
@@ -15,9 +17,11 @@ const metricGraphBody = z
         z.object({
           name: z.string().describe("What the series is of, e.g. the container's name"),
           role: z
-            .enum(["usage", "request", "limit"])
+            .enum(["usage", "request", "limit", "oom-kill"])
             .describe(
-              "usage: what was used; request and limit: the Kubernetes request and limit to read it against",
+              "usage: what was used; request and limit: the Kubernetes request and limit to read it against; " +
+                "oom-kill (pod-memory): a point at each step in which the container was restarted after " +
+                "an OOM kill, its value how many times",
             ),
           points: z
             .array(z.object({ at: timestamp, value: z.number() }))
@@ -27,7 +31,7 @@ const metricGraphBody = z
             ),
         }),
       )
-      .describe("By name, then usage, request, limit. Without usage there are no series"),
+      .describe("By name, then usage, request, limit, oom-kill. Without usage there are no series"),
     truncated: z
       .boolean()
       .describe("True when series were left out: only the 10 with the highest usage are sent"),
@@ -45,7 +49,8 @@ export function registerMetricsRoutes(api: Api, inbox: Inbox): void {
         description:
           "The server builds the query from the alert's labels and the panel: pod-cpu is the CPU " +
           "usage of each container of the alert's pod (its namespace and pod labels), with their " +
-          "requests and limits. The window: for a firing alert the last 3 hours; for a resolved " +
+          "requests and limits; pod-memory their memory working set, requests, limits and OOM " +
+          "kills. The window: for a firing alert the last 3 hours; for a resolved " +
           "one from 2.5 hours before it started to 30 minutes after it ended or now, at least 3 " +
           "hours and at most a day. Answers are reused for 30 seconds (ADR 0026). " +
           "404: no such occurrence, or it has no such panel (see metricPanels in its detail). " +

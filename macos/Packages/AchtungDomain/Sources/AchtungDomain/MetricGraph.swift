@@ -5,17 +5,30 @@ import Foundation
 public enum MetricPanel: String, Sendable, Hashable, CaseIterable {
     /// The CPU usage of each container of the alert's pod, with requests and limits.
     case podCPU = "pod-cpu"
+    /// The memory of each container of the alert's pod, with requests, limits and OOM kills.
+    case podMemory = "pod-memory"
 }
 
 /// What the server answered for a panel: series over a window, oldest point first.
 public struct MetricGraph: Sendable, Hashable {
     public enum Unit: Sendable, Hashable {
-        case cores
+        case cores, bytes
     }
 
-    /// What a series is: what was used, or the request or limit to read it against.
+    /// What a series is: what was used, the request or limit to read it against, or the
+    /// steps in which the container was restarted after an OOM kill.
     public enum Role: Sendable, Hashable {
-        case usage, request, limit
+        case usage, request, limit, oomKill
+    }
+
+    /// A container killed for using more memory than its limit, where its samples stopped.
+    public struct OOMKill: Sendable, Hashable {
+        public let name: String
+        public let time: Date
+        /// The container's usage when it was last sampled before the kill.
+        public let value: Double
+        /// The kills there: more than one when the server saw several restarts in a step.
+        public let count: Int
     }
 
     public struct Point: Sendable, Hashable {
@@ -85,7 +98,40 @@ public struct MetricGraph: Sendable, Hashable {
             alertContainer.flatMap { names.contains($0) ? $0 : nil }
             ?? (names.count == 1 ? names.first : nil)
         guard let focus else { return [] }
-        return series.filter { $0.name == focus && $0.role != .usage && !$0.points.isEmpty }
+        return series.filter {
+            $0.name == focus && ($0.role == .request || $0.role == .limit) && !$0.points.isEmpty
+        }
+    }
+
+    /// The OOM kills of the containers shown. The server sees a kill when the container
+    /// restarts, which can be minutes later (the restart's back-off): it is drawn where the
+    /// container's samples stopped before that restart, or at the restart itself when no
+    /// sample came since the restart before (killed again before it was sampled).
+    public var oomKills: [OOMKill] {
+        series.filter { $0.role == .oomKill }.flatMap { kills in
+            let points = usage.first { $0.name == kills.name }?.points ?? []
+            var previous = Date.distantPast
+            return kills.points.compactMap { restart -> OOMKill? in
+                defer { previous = restart.time }
+                guard let before = points.last(where: { $0.time < restart.time }) else {
+                    return nil
+                }
+                let time = before.time > previous ? before.time : restart.time
+                return OOMKill(
+                    name: kills.name, time: time, value: before.value,
+                    count: max(1, Int(restart.value.rounded())))
+            }
+        }
+    }
+
+    /// How many times the containers shown were OOM-killed: a step can hold several.
+    public var oomKillCount: Int {
+        oomKills.reduce(0) { $0 + $1.count }
+    }
+
+    /// The OOM kills at the point nearest `date`, within half a step: what the hover shows.
+    public func oomKills(at date: Date) -> [OOMKill] {
+        oomKills.filter { abs($0.time.timeIntervalSince(date)) <= step / 2 }
     }
 
     /// A series cut where the backend has no point for longer than a step and a half, so the
@@ -157,33 +203,5 @@ extension MetricGraph {
         let first = (local / spacing).rounded(.up) * spacing - offset
         return stride(from: first, through: end.timeIntervalSince1970, by: spacing)
             .map(Date.init(timeIntervalSince1970:))
-    }
-}
-
-/// How CPU values read: millicores below one core ("250m", Kubernetes' own notation),
-/// cores above ("1.5").
-public enum CPUFormat {
-    /// A value on an axis whose top is `axisTop`, so every label uses one unit.
-    public static func axisLabel(_ cores: Double, axisTop: Double) -> String {
-        axisTop < 1 ? millicores(cores) : coresText(cores)
-    }
-
-    /// One value alone, e.g. in the hover or the legend, with its unit.
-    public static func value(_ cores: Double) -> String {
-        // Rounded first, so 0.9996 reads "1 core", not "1000m".
-        let millicores = (cores * 1000).rounded()
-        switch millicores {
-        case ..<1000: return "\(Int(millicores))m"
-        case 1000: return "1 core"
-        default: return "\(coresText(cores)) cores"
-        }
-    }
-
-    private static func millicores(_ cores: Double) -> String {
-        "\(Int((cores * 1000).rounded()))m"
-    }
-
-    private static func coresText(_ cores: Double) -> String {
-        cores.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en")))
     }
 }

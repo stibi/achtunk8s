@@ -68,12 +68,13 @@ const features = [
   },
   {
     id: "metrics",
-    title: "The pod's CPU, beside the alert",
-    shot: "pod-cpu",
-    alt: "An alert about a pod with a graph of its CPU over the last 3 hours, climbing to the limit, with the request and limit as dashed lines and the moment the alert fired marked.",
+    title: "The pod's CPU and memory, beside the alert",
+    shot: "pod-graphs",
+    alt: "An alert about a pod with graphs of its CPU and memory side by side over the last 3 hours: CPU climbing to the limit, memory steady under it, the requests and limits as dashed lines and the moment the alert fired marked on both.",
     body: [
-      "An alert about a pod shows the pod's CPU per container under its summary: the last 3 hours while it fires, the hours around it once it has resolved, with the request and limit as dashed lines and the moment it fired marked. Where the samples stop, after an OOM kill or an eviction, the graph says so.",
-      "The server asks your Prometheus, Mimir, Thanos or VictoriaMetrics, never the app, and builds the query from the alert's labels: no PromQL travels over the API. Memory and other resources come next.",
+      "An alert about a pod shows the pod's CPU and memory per container under its summary: the last 3 hours while it fires, the hours around it once it has resolved, with the requests and limits as dashed lines and the moment it fired marked. Hover one and both show their values at that time.",
+      "Where the samples stop, after an OOM kill or an eviction, the graphs say so, and a cross marks each OOM kill on the memory line, right where it hit the limit.",
+      "The server asks your Prometheus, Mimir, Thanos or VictoriaMetrics, never the app, and builds the queries from the alert's labels: no PromQL travels over the API.",
     ],
   },
   {

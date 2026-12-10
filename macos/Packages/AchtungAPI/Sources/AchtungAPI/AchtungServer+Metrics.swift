@@ -33,6 +33,7 @@ extension MetricPanel {
     fileprivate var pathValue: Operations.GetOccurrenceMetrics.Input.Path.PanelPayload {
         switch self {
         case .podCPU: .podCpu
+        case .podMemory: .podMemory
         }
     }
 }
@@ -61,6 +62,7 @@ extension Components.Schemas.MetricGraph.UnitPayload {
     fileprivate var domain: MetricGraph.Unit {
         switch self {
         case .cores: .cores
+        case .bytes: .bytes
         }
     }
 }
@@ -71,6 +73,7 @@ extension Components.Schemas.MetricGraph.SeriesPayloadPayload.RolePayload {
         case .usage: .usage
         case .request: .request
         case .limit: .limit
+        case .oomKill: .oomKill
         }
     }
 }

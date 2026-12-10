@@ -16,9 +16,9 @@ struct AlertDetailView: View {
     let detail: OccurrenceDetail?
     let detailProblem: ServerError?
     let silence: SilenceActions
-    /// The open alert's graph as last loaded, and how to (re)load it (ADR 0026).
-    var graph: GraphLoad?
-    var loadGraph: ((MetricPanel) async -> Void)?
+    /// The open alert's graphs as last loaded, and how to (re)load them (ADR 0026).
+    var graphs: [MetricPanel: GraphLoad] = [:]
+    var loadGraphs: (([MetricPanel]) async -> Void)?
 
     var body: some View {
         GeometryReader { geometry in
@@ -55,17 +55,18 @@ struct AlertDetailView: View {
     private var details: some View {
         AlertDetails(
             occurrence: occurrence, silence: silence, events: detail?.events,
-            hasCopyShortcut: true, graph: podCPUGraph)
+            hasCopyShortcut: true, graphs: alertGraphs)
     }
 
-    /// Shown once the detail says the server has the graph for this alert: an alert without
-    /// a pod, or on an instance without a metrics backend, has no card at all.
-    private var podCPUGraph: PodCPUGraph? {
-        guard let loadGraph, detail?.occurrence.id == occurrence.id,
-            detail?.metricPanels.contains(.podCPU) == true
+    /// Shown once the detail says the server has graphs for this alert: an alert without a
+    /// pod, or on an instance without a metrics backend, has no cards at all.
+    private var alertGraphs: AlertGraphs? {
+        guard let loadGraphs, let detail, detail.occurrence.id == occurrence.id,
+            !detail.metricPanels.isEmpty
         else { return nil }
-        return PodCPUGraph(occurrence: occurrence, load: graph) {
-            await loadGraph(.podCPU)
+        let panels = detail.metricPanels
+        return AlertGraphs(occurrence: occurrence, panels: panels, loads: graphs) {
+            await loadGraphs(panels)
         }
     }
 
@@ -88,9 +89,9 @@ struct AlertDetails<History: View>: View {
     var hasCopyShortcut = false
     /// Collapses a Live card when its header is clicked; nil in the detail pane.
     var collapse: (() -> Void)?
-    /// The CPU graph of the alert's pod, under the summary and actions; only the detail pane
-    /// has it (ADR 0026).
-    var graph: PodCPUGraph?
+    /// The graphs of the alert's pod, under the summary and actions; only the detail pane
+    /// has them (ADR 0026).
+    var graphs: AlertGraphs?
     @ViewBuilder var history: () -> History
 
     private var alert: IncomingAlert { occurrence.alert }
@@ -118,7 +119,7 @@ struct AlertDetails<History: View>: View {
                     }
                 }
             }
-            graph
+            graphs
             history()
             AnnotationsSection(alert: alert)
             LabelsSection(alert: alert)
@@ -137,11 +138,11 @@ struct AlertDetails<History: View>: View {
 extension AlertDetails where History == EmptyView {
     init(
         occurrence: Occurrence, silence: SilenceActions, events: [OccurrenceEvent]? = nil,
-        hasCopyShortcut: Bool = false, collapse: (() -> Void)? = nil, graph: PodCPUGraph? = nil
+        hasCopyShortcut: Bool = false, collapse: (() -> Void)? = nil, graphs: AlertGraphs? = nil
     ) {
         self.init(
             occurrence: occurrence, silence: silence, events: events,
-            hasCopyShortcut: hasCopyShortcut, collapse: collapse, graph: graph
+            hasCopyShortcut: hasCopyShortcut, collapse: collapse, graphs: graphs
         ) {
             EmptyView()
         }
