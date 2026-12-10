@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "test:mutation": "stryker run",
     "db:generate": "drizzle-kit generate",
-    "api:generate": "vitest run test/http/openapi.test.ts --update"
+    "api:generate": "vitest run test/http/openapi.test.ts --update",
+    "notify:preview": "node scripts/preview-card.ts"
   },
   "dependencies": {
     "@fastify/swagger": "^9.9.3",

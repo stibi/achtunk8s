@@ -3,6 +3,7 @@ import { openDatabase, ping } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
 import { buildApp } from "./http/app.ts";
 import { changesFeed } from "./services/changes.ts";
+import { deliveriesFrom } from "./services/deliveries.ts";
 import { alertmanagerAlertsFrom } from "./services/home.ts";
 import { servicesFor } from "./services/index.ts";
 import { irmHeartbeatsFrom } from "./services/irm-heartbeats.ts";
@@ -42,7 +43,8 @@ const metrics = metricsFrom(config.metrics, {
     app.log.warn({ instance, err: error }, "could not read metrics"),
 });
 const changes = changesFeed();
-const services = servicesFor(db, { silences, alerts, heartbeats, changes, metrics });
+const { routes, destinations, formats } = config.notifications;
+const services = servicesFor(db, { silences, alerts, heartbeats, changes, metrics, routes });
 const app = buildApp({
   logLevel: config.logLevel,
   sources: [alertmanagerSource],
@@ -113,12 +115,32 @@ const reminding = repeat(
   "could not remind of occurrences",
 );
 
+// Posts the queued chat notifications (ADR 0030), within a few seconds of their event.
+// Logged by destination id; a URL is a credential and never appears.
+const deliveries = deliveriesFrom(db, { destinations, formats });
+const deliverEveryMs = 5_000;
+const delivering = repeat(
+  deliverEveryMs,
+  async () => {
+    for (const result of await deliveries.sweep()) {
+      if (result.status === "sent" || result.status === "skipped") {
+        app.log.info(result, `notification ${result.status}`);
+      } else if (result.status === "retry") {
+        app.log.warn(result, "notification attempt failed, will retry");
+      } else {
+        app.log.error(result, "notification failed");
+      }
+    }
+  },
+  "could not send notifications",
+);
+
 // An idle connection that breaks must not crash the process; the pool reconnects.
 pool.on("error", (error) => app.log.error({ err: error }, "database connection failed"));
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
   app.log.info({ signal }, "shutting down");
-  await Promise.all([reconciling.stop(), reminding.stop()]);
+  await Promise.all([reconciling.stop(), reminding.stop(), delivering.stop()]);
   await app.close();
   await pool.end();
 }
@@ -132,3 +154,5 @@ await app.listen({ host: config.host, port: config.port });
 reconciling.start(reconcileEveryMs);
 // At once: what came due while the server was down resurfaces now.
 reminding.start(0);
+// At once too: what was queued before a restart goes out now.
+delivering.start(0);

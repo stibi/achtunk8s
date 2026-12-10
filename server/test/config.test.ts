@@ -13,6 +13,7 @@ describe("loadConfig", () => {
       alertmanagers: new Map(),
       irm: null,
       metrics: new Map(),
+      notifications: { destinations: new Map(), formats: new Map(), routes: [] },
     });
   });
 
@@ -202,5 +203,119 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ DATABASE_URL: databaseUrl, METRICS: value })).toThrow(
       expect.not.objectContaining({ message: expect.stringContaining("s3cret") }),
     );
+  });
+
+  describe("notifications (ADR 0030)", () => {
+    const webhook =
+      "https://example.environment.api.powerplatform.com/powerautomate/automations/direct/workflows/abc/triggers/manual/paths/invoke?sig=secret-signature";
+    const destinations = JSON.stringify({
+      "platform-team": { kind: "teams-webhook", url: webhook },
+    });
+    const load = (notifications: unknown, destinationsJson = destinations) =>
+      loadConfig({
+        DATABASE_URL: databaseUrl,
+        NOTIFICATION_DESTINATIONS: destinationsJson,
+        NOTIFICATIONS: JSON.stringify(notifications),
+      });
+    const failure = (notifications: unknown, destinationsJson = destinations) => {
+      try {
+        load(notifications, destinationsJson);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      throw new Error("the config loaded");
+    };
+
+    it("reads destinations, formats and routes, with defaults", () => {
+      const config = load({
+        formats: {
+          payments: { title: "{{ annotations.summary | alert.title }}", links: ["runbook"] },
+        },
+        routes: [
+          {
+            destination: "platform-team",
+            format: "payments",
+            severity: "critical",
+            instance: ["prod"],
+            match: {
+              namespace: "payments",
+              alertname: { not: ["Watchdog", "InfoInhibitor"] },
+              pod: { regex: "api-.*" },
+              team: { present: true },
+            },
+            resent: true,
+          },
+          { destination: "platform-team" },
+        ],
+      });
+
+      expect(config.notifications.destinations).toEqual(
+        new Map([["platform-team", { kind: "teams-webhook", url: webhook }]]),
+      );
+      expect(config.notifications.formats).toEqual(
+        new Map([
+          ["payments", { title: "{{ annotations.summary | alert.title }}", links: ["runbook"] }],
+        ]),
+      );
+      expect(config.notifications.routes).toEqual([
+        {
+          destination: "platform-team",
+          format: "payments",
+          severity: ["critical"],
+          instance: ["prod"],
+          match: {
+            namespace: ["payments"],
+            alertname: { not: ["Watchdog", "InfoInhibitor"] },
+            pod: { regex: "api-.*" },
+            team: { present: true },
+          },
+          resolved: true,
+          resent: true,
+        },
+        {
+          destination: "platform-team",
+          format: "default",
+          match: {},
+          resolved: true,
+          resent: false,
+        },
+      ]);
+    });
+
+    it("refuses a route to an unknown destination or format", () => {
+      expect(failure({ routes: [{ destination: "nowhere" }] })).toMatch(
+        /no destination "nowhere" in NOTIFICATION_DESTINATIONS/,
+      );
+      expect(failure({ routes: [{ destination: "platform-team", format: "fancy" }] })).toMatch(
+        /no format "fancy" in formats/,
+      );
+    });
+
+    it("refuses an unknown placeholder, a broken template and a bad regex", () => {
+      expect(failure({ formats: { a: { title: "{{labels.pod}} on {{node}}" } } })).toMatch(
+        /formats\.a\.title/,
+      );
+      expect(failure({ formats: { a: { title: "{{labels.pod" } } })).toMatch(/formats\.a\.title/);
+      expect(
+        failure({ routes: [{ destination: "platform-team", match: { pod: { regex: "(" } } }] }),
+      ).toMatch(/not a valid regular expression/);
+      expect(failure({ routes: [{ destination: "platform-team", match: { pod: {} } }] })).toMatch(
+        /routes/,
+      );
+    });
+
+    it("never quotes a webhook URL in an error", () => {
+      const message = failure(
+        { routes: [] },
+        JSON.stringify({
+          a: { kind: "teams-webhook", url: "ftp://example.com/hook?sig=secret-signature" },
+          b: { kind: "teams-webhook", url: "https://user:secret-signature@example.com/hook" },
+          c: { kind: "slack", url: webhook },
+        }),
+      );
+
+      expect(message).toMatch(/NOTIFICATION_DESTINATIONS/);
+      expect(message).not.toContain("secret-signature");
+    });
   });
 });

@@ -23,6 +23,7 @@ pnpm --dir server exec vitest run test/sources/alertmanager.test.ts   # a single
 pnpm --dir server run db:generate   # write a migration after changing src/db/schema.ts
 pnpm --dir server run api:generate  # rewrite api/openapi.yaml after changing a route or its schema (update macos/scripts/demo-server.py to match)
 pnpm --dir server run dev           # run the server locally (needs DATABASE_URL; no build step)
+pnpm --dir server run notify:preview   # print the Teams card for a made-up alert (--resolved, --config, --format; ADR 0030)
 pnpm --dir server run test:mutation # mutation tests (slow; runs nightly in CI)
 ```
 

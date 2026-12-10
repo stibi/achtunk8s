@@ -1,4 +1,5 @@
 import type { Database } from "../db/client.ts";
+import type { NotificationRoute } from "../domain/notification-route.ts";
 import { silenceAlertmanagerAlerts } from "./alertmanager-silences.ts";
 import type { ChangeKind, Changes } from "./changes.ts";
 import { type AlertmanagerAlerts, getHome, listAlertmanagerAlerts } from "./home.ts";
@@ -18,6 +19,7 @@ import { type Silences, silenceOccurrence, unsilenceOccurrence } from "./silence
 /**
  * Every use case bound to one database, the instances' Alertmanagers and metrics backends,
  * and Grafana IRM: what src/http needs to serve requests. Each change is published to `changes` (ADR 0019).
+ * Ingest queues the chat notifications `routes` pick (ADR 0030); none by default.
  */
 export function servicesFor(
   db: Database,
@@ -27,6 +29,7 @@ export function servicesFor(
     readonly heartbeats: IrmHeartbeats;
     readonly changes: Changes;
     readonly metrics: Metrics;
+    readonly routes?: readonly NotificationRoute[];
   },
   now: () => Date = () => new Date(),
 ) {
@@ -41,7 +44,7 @@ export function servicesFor(
   return {
     changes,
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
-      changing("occurrences", ingestNotification(db, notification)),
+      changing("occurrences", ingestNotification(db, notification, monitors.routes)),
     listChannels: () => listChannels(db),
     listChannelOccurrences: (
       ...args: DropFirst<DropFirst<Parameters<typeof listChannelOccurrences>>>

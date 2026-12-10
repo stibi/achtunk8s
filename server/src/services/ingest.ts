@@ -1,4 +1,5 @@
 import type { Database, Transaction } from "../db/client.ts";
+import { queueDeliveries } from "../db/deliveries.ts";
 import {
   findOrCreateChannel,
   insertOccurrence,
@@ -9,7 +10,8 @@ import {
 } from "../db/occurrences.ts";
 import { findInstancesWithChannel } from "../db/queries.ts";
 import type { IncomingAlert } from "../domain/alert.ts";
-import { type ChannelAddress, resolveChannel } from "../domain/channel.ts";
+import { type ChannelAddress, type ChannelRef, resolveChannel } from "../domain/channel.ts";
+import { deliveriesFor, type NotificationRoute } from "../domain/notification-route.ts";
 import { type ChangeKind, eventFor } from "../domain/occurrence.ts";
 
 /** One webhook delivery from a source, already parsed into domain alerts. */
@@ -32,28 +34,31 @@ export interface IngestSummary {
 /**
  * Stores a notification in one transaction. Idempotent: delivering the same notification
  * again updates the stored occurrences and counts nothing as new. A repeat records a
- * `resent` event only once the occurrence has been quiet for an hour (ADR 0009).
+ * `resent` event only once the occurrence has been quiet for an hour (ADR 0009). Each event
+ * queues the chat notifications `routes` pick for it, in the same transaction (ADR 0030),
+ * so a repeat, which records no event, posts nothing.
  */
 export function ingestNotification(
   db: Database,
   notification: Notification,
+  routes: readonly NotificationRoute[] = [],
 ): Promise<IngestSummary> {
   return db.transaction(async (tx) => {
     const now = notification.receivedAt;
     const address = notification.channel;
     const instances =
       address.instance === null ? await findInstancesWithChannel(tx, address.slug) : [];
-    const channelId = await findOrCreateChannel(
-      tx,
-      resolveChannel(address, instances),
-      notification.receiver,
-      now,
-    );
+    const channel = resolveChannel(address, instances);
+    const channelId = await findOrCreateChannel(tx, channel, notification.receiver, now);
     const recorded: (ChangeKind | null)[] = [];
     // Sequential on purpose: one transaction, and a fixed lock order (see inLockOrder).
     for (const alert of inLockOrder(notification.alerts)) {
       const key = { channelId, source: notification.source, alert };
-      recorded.push(await ingestAlert(tx, key, now));
+      const kind = await ingestAlert(tx, key, now);
+      if (kind !== null) {
+        await queue(tx, routes, channel, alert, kind, now);
+      }
+      recorded.push(kind?.kind ?? null);
     }
     return {
       alerts: notification.alerts.length,
@@ -63,11 +68,18 @@ export function ingestNotification(
   });
 }
 
+/** The event a notification recorded for one alert. */
+interface Recorded {
+  readonly kind: Exclude<ChangeKind, "reminded">;
+  readonly occurrenceId: number;
+  readonly eventId: number;
+}
+
 async function ingestAlert(
   tx: Transaction,
   key: OccurrenceKey,
   now: Date,
-): Promise<ChangeKind | null> {
+): Promise<Recorded | null> {
   const insertedId = await insertOccurrence(tx, key, now);
   if (insertedId !== null) {
     return record(tx, insertedId, eventFor(null, key.alert.status, now), now);
@@ -80,13 +92,30 @@ async function ingestAlert(
 async function record(
   tx: Transaction,
   occurrenceId: number,
-  kind: ChangeKind | null,
+  kind: Recorded["kind"] | null,
   now: Date,
-): Promise<ChangeKind | null> {
-  if (kind !== null) {
-    await recordEvent(tx, occurrenceId, kind, now);
+): Promise<Recorded | null> {
+  if (kind === null) {
+    return null;
   }
-  return kind;
+  return { kind, occurrenceId, eventId: await recordEvent(tx, occurrenceId, kind, now) };
+}
+
+function queue(
+  tx: Transaction,
+  routes: readonly NotificationRoute[],
+  channel: ChannelRef,
+  alert: IncomingAlert,
+  { kind, occurrenceId, eventId }: Recorded,
+  now: Date,
+): Promise<void> {
+  const routed = {
+    ...channel,
+    channel: channel.slug,
+    labels: alert.labels,
+    severity: alert.severity,
+  };
+  return queueDeliveries(tx, occurrenceId, eventId, deliveriesFor(routes, routed, kind), now);
 }
 
 // Two notifications touching the same occurrences lock them in the same order, so

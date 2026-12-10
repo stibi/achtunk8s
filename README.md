@@ -33,6 +33,11 @@ Achtung keeps Alertmanager as the brain (routing, grouping, inhibition) and beco
 inbox: it tracks each alert's state, shows what changed since you last looked, and lets
 you silence it where it came from.
 
+People who aren't in the app can still get news in a Teams channel: Achtung posts a few
+good cards (one when an alert fires and one when it resolves, never one per repeat),
+which stay well under Teams' throttling. The channel becomes a notice board, not the
+inbox ([below](#teams-notifications)).
+
 ## Features
 
 - **One entry per alert, with its history.** Repeats update it instead of piling up.
@@ -56,6 +61,9 @@ you silence it where it came from.
   instance.
 - **Command palette** (⌘P): jump to a channel by typing a few letters of its name, or run
   a command, without leaving the keyboard.
+- **Teams notifications** (proof of concept): one clear card per alert when it fires and
+  when it resolves, routed by label, severity or channel, in a format you write in a
+  minute.
 - **macOS notifications** for critical alerts, with Mark as Read and Silence on the
   banner. They keep coming from the menu bar with the window closed, and what fired
   while the app was closed notifies on the next launch.
@@ -319,6 +327,120 @@ For a Mimir or Thanos that holds many clusters, `matchers` adds e.g. `{"cluster"
 to every query, and `headers` sends e.g. `X-Scope-OrgID`. The server needs network access
 to that API. [ADR 0026](docs/adr/0026-metrics-of-the-alerted-resource.md) (proposed).
 
+## Teams notifications
+
+> Proof of concept ([ADR 0030](docs/adr/0030-teams-notifications.md), proposed). No image
+> of a card yet: paste one from `notify:preview` below into the Adaptive Cards Designer.
+
+The server can post alerts to Microsoft Teams channels through **Workflows webhooks**.
+The old Office 365 connector webhooks were retired in May 2026. How it differs from
+Alertmanager's `msteamsv2_configs`:
+
+- **One card per occurrence, not per group and repeat.** A repeat that isn't news posts
+  nothing, and a resolve is posted only where its firing went.
+- **A designed card.** Its colour follows the severity, and firing or resolved is
+  unmistakable. The alert's name comes first, then the affected thing
+  (`prod · payments · api-7c9d…`), its summary and description, and when it started in
+  each reader's own time zone. A resolve says how long it fired, and "Fired 3× in 24 h"
+  shows a flapping alert. Runbook, Dashboard and Source are buttons, and the labels are
+  folded away behind a button.
+- **Formats you write, not Go templates.** The server builds the card, so no format can
+  break it, and values from alerts can't inject markdown or links.
+
+Configure it with two variables. `NOTIFICATION_DESTINATIONS` holds the webhook URLs, which
+let anyone post to the channel, so set it from a secret:
+
+```json
+{ "platform-team": { "kind": "teams-webhook", "url": "https://….environment.api.powerplatform.com/powerautomate/automations/direct/workflows/…" } }
+```
+
+`NOTIFICATIONS` holds the routes and formats. It isn't secret, so a ConfigMap is fine:
+
+```json
+{
+  "formats": {
+    "payments": {
+      "title": "{{annotations.summary | alert.title}}",
+      "subject": ["{{labels.namespace}}", "{{labels.deployment | labels.pod}}"],
+      "facts": [{ "name": "Team", "value": "{{labels.team}}" }],
+      "links": ["runbook", "dashboard"]
+    }
+  },
+  "routes": [
+    { "destination": "platform-team", "severity": "critical",
+      "match": { "alertname": { "not": ["Watchdog", "InfoInhibitor"] } } },
+    { "destination": "payments-team", "format": "payments", "instance": "prod",
+      "match": { "namespace": ["payments", "checkout"], "pod": { "regex": "api-.*" } },
+      "resolved": true, "resent": false }
+  ]
+}
+```
+
+**Routes**
+- **Matching.** Every route that matches an alert sends it, once per destination.
+  - The first matching route for a destination picks its format and options.
+  - `match` takes, per label, a value, a list of values, `{"not": …}`, `{"regex": …}` (the
+    whole value) or `{"present": true|false}`.
+  - `severity`, `instance` and `channel` match where the alert arrived in Achtung.
+- **Options.**
+  - `resolved` (default true): also post the resolve.
+  - `resent` (default false): also post Alertmanager's resend of an alert still firing
+    after an hour.
+
+**Formats**
+- Every field is optional; a route without a format uses `default`.
+- **Fields:** `title`, `subject` (parts joined with " · "), `summary`, `text`, `facts`,
+  `links` (`runbook`, `dashboard`, `source`) and `labels` (the fold, true or false).
+- **Placeholders:** `{{labels.x}}`, `{{annotations.x}}` and
+  `{{alert.title|summary|severity|instance|channel}}`. `a | b` takes the first that is
+  set.
+
+**Validation.** An unknown destination, format or placeholder, or a bad regex, stops the
+server at start with the reason.
+
+**Delivery**
+- **No lost cards.** Cards are queued in the database with the alert's event, so ingest
+  never waits for Teams and a restart loses nothing.
+- **Retries.** A 429 is retried after its `Retry-After`; a 5xx, a timeout or a network
+  error is retried with backoff. A card not sent within 30 minutes gives up.
+- **Pacing.** Each destination gets at most 20 cards per 5 minutes, below the 25 a flow
+  posts as the Flow bot.
+- **At least once.** After a crash mid-post, a card can rarely arrive twice.
+- **Logs.** Failures are logged with the destination's name, never its URL ("notification
+  attempt failed", "notification failed").
+
+To see a card without posting it, paste the output of one of these into the
+[Adaptive Cards Designer](https://adaptivecards.microsoft.com/designer) (host app
+Microsoft Teams):
+
+```bash
+pnpm --dir server run notify:preview                          # the default card, firing
+pnpm --dir server run notify:preview --resolved
+pnpm --dir server run notify:preview --config notifications.json --format payments payload.json
+```
+
+**Try it on a real channel:**
+1. In Teams, open the channel's **⋯** menu, then **Workflows**, and choose **Send webhook
+   alerts to a channel**.
+   - Name it, pick the team and channel, and create it.
+   - Copy the URL it shows (`https://….environment.api.powerplatform.com/…`).
+   - Who may trigger it: anyone with the URL, since Achtung sends no Entra token.
+2. Put the URL in `NOTIFICATION_DESTINATIONS` under a name, from a secret.
+3. Add a route for an alert that fires often, such as your Watchdog:
+
+   ```json
+   {"routes": [{"destination": "<name>", "match": {"alertname": "Watchdog"}}]}
+   ```
+
+4. Restart the server.
+   - Within seconds of the next firing, a red or yellow card appears in the channel,
+     posted by the Flow bot or by the flow's owner.
+   - When the alert resolves, a green card appears.
+   - A repeat posts nothing.
+   - The log says "notification sent" with `HTTP 202`.
+   - A 202 only means the flow accepted the card. If nothing shows up, the flow's run
+     history in Power Automate says why.
+
 ## Roadmap
 
 - **More graphs of the alerted resource** (planned): the pod's memory, a node's, a
@@ -359,6 +481,8 @@ docker run -p 8080:8080 \
 | `DATABASE_URL` | Required. Standard libpq variables such as `PGPASSWORD` fill in the rest. |
 | `ALERTMANAGERS` | Optional JSON: instance name → `{ "url", "username", "password", "irmIntegrationId" }`. Enables silences and Home for that instance. Holds credentials, so set it from a secret. |
 | `IRM_API_URL`, `IRM_API_TOKEN` | Optional, together: the Grafana IRM heartbeat on Home tiles. |
+| `NOTIFICATION_DESTINATIONS` | Optional JSON: destination name → `{ "kind": "teams-webhook", "url" }`, a Teams Workflows webhook. The URL is a credential, so set it from a secret. |
+| `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
 | `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU graph in an alert about a pod. Holds credentials, so set it from a secret. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Defaults `0.0.0.0`, `8080`. |
 
