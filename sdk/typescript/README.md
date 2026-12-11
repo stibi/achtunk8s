@@ -69,6 +69,11 @@ alive while `handle` works, and posts what it returns. It runs until its `signal
 - A result is fitted to the server's limits rather than lost: a summary becomes one line
   of at most 300 characters, a body is cut at 64 KiB, NUL characters go.
 
+An action with **`acceptsNote: true`** lets the person add a note of their own when they
+hand an alert over, e.g. what they already know. It arrives as `handover.note`, null when
+they wrote none. Leave it off for an action that would ignore it: the app then doesn't
+offer one.
+
 `agentReport(handover)` is the alert as Markdown for a prompt, the same text as the
 macOS app's Copy for Agent. `handlerClient(options)` is the bare protocol, one method per
 call, if you want your own loop.

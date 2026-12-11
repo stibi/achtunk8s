@@ -23,8 +23,9 @@ For trying notifications, three endpoints outside the API make things happen now
 
 Handovers (ADR 0022): every alert offers "Investigate with Agent", a made-up plugin that
 takes the handover after 2 seconds, reports progress and answers after 9 with made-up
-findings, and "Explain with a Model", whose plugin isn't connected. The first alert has a
-handover that ended before the start. The change stream announces handovers moving on.
+findings, and "Explain with a Model", whose plugin isn't connected. The first takes a
+note (the menu next to its button). The first alert has a handover with a note that ended
+before the start. The change stream announces handovers moving on.
 
 The change stream (GET /api/events, ADR 0019) announces both, the occurrences changing as
 time goes by (the scenario's events, resends, repeats), silences set or ended, and edits to
@@ -465,9 +466,11 @@ def detail(occurrence_id, now):
 PLUGINS = [
     {"handler": "demo-agent", "handlerName": "Demo agent", "handlerVersion": "0.1.0",
      "action": "investigate", "title": "Investigate with Agent", "connected": True,
+     "acceptsNote": True,
      "description": "Starts an agent that looks into the alert, read-only, and reports back."},
     {"handler": "demo-model", "handlerName": "Demo model", "handlerVersion": "0.3.0",
      "action": "explain", "title": "Explain with a Model", "connected": False,
+     "acceptsNote": False,
      "description": "Asks a language model what the alert means and where to look."},
 ]
 PROGRESS = [(2, "agent demo-1 started"), (4, "reading the pod's logs"),
@@ -487,6 +490,7 @@ Roll back the pool size, or raise the limit: see [the deploy](https://deploys.ex
 # As asked for; the state is made from the time since (handover_view).
 HANDOVERS = [{"id": 1, "occurrenceId": 1, "plugin": PLUGINS[0], "cancelledAt": None,
               "cancelledBy": None, "requestedBy": {"id": 2, "name": "Sam Example"},
+              "note": "The api was deployed an hour ago. Start with its rollout.",
               "requestedAt": START - datetime.timedelta(minutes=25), "fails": False}]
 FAIL_NEXT = [False]  # POST /demo/handover-fail: the next handover fails
 
@@ -496,7 +500,8 @@ def action_offer(plugin, now):
     return {
         "handler": plugin["handler"], "handlerName": plugin["handlerName"],
         "action": plugin["action"], "title": plugin["title"],
-        "description": plugin["description"], "available": plugin["connected"],
+        "description": plugin["description"], "acceptsNote": plugin["acceptsNote"],
+        "available": plugin["connected"],
         "lastSeenAt": iso(seen),
     }
 
@@ -515,7 +520,7 @@ def handover_view(handover, now):
         "handler": plugin["handler"], "handlerName": plugin["handlerName"],
         "handlerVersion": plugin["handlerVersion"], "action": plugin["action"],
         "title": plugin["title"], "state": "requested", "requestedAt": iso(asked),
-        "requestedBy": handover["requestedBy"], "cancelledBy": None,
+        "requestedBy": handover["requestedBy"], "note": handover["note"], "cancelledBy": None,
         "claimedAt": iso(claimed) if seen >= 2 else None, "deadlineAt": None,
         "finishedAt": None, "summary": None, "body": None, "links": [], "error": None,
         "progress": [{"at": iso(asked + datetime.timedelta(seconds=after)), "message": message}
@@ -544,6 +549,11 @@ def hand_over(occurrence_id, body, now):
                    if (p["handler"], p["action"]) == (body.get("handler"), body.get("action"))), None)
     if plugin is None:
         return 409, {"error": "No handler offers this action"}
+    note = body.get("note")
+    if note is not None and not (isinstance(note, str) and 1 <= len(note.strip()) <= 4000):
+        return 400, {"error": "body/note 1 to 4000 characters"}
+    if note is not None and not plugin["acceptsNote"]:
+        return 409, {"error": "This action takes no note"}
     for handover in HANDOVERS:
         view = handover_view(handover, now)
         if (handover["occurrenceId"], handover["plugin"]) == (occurrence_id, plugin) \
@@ -553,6 +563,7 @@ def hand_over(occurrence_id, body, now):
         return 409, {"error": f"{plugin['handlerName']} isn't connected"}
     handover = {"id": len(HANDOVERS) + 1, "occurrenceId": occurrence_id, "plugin": plugin,
                 "requestedAt": now, "requestedBy": dict(PERSON), "cancelledAt": None,
+                "note": None if note is None else note.strip(),
                 "cancelledBy": None, "fails": FAIL_NEXT[0]}
     FAIL_NEXT[0] = False
     HANDOVERS.append(handover)

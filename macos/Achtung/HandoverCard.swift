@@ -29,6 +29,18 @@ struct HandoverCard: View {
                             "Stop this handover. \(handover.handlerName) is told to stop working.")
                 }
             }
+            if let note = handover.note {
+                // A person's words for the handler: shown as they wrote them, never Markdown.
+                Label {
+                    Text(verbatim: note)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "text.quote")
+                }
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Note for \(handover.handlerName): \(note)")
+            }
             content
             if let problem {
                 Label(problem.detail, systemImage: "exclamationmark.triangle")

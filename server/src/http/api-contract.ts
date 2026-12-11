@@ -29,6 +29,7 @@ import type {
   CreateHandoverResult,
   HandoverFilter,
   HandoverPage,
+  HandoverRequest,
 } from "../services/handovers.ts";
 import type { AlertmanagerAlertList, Home } from "../services/home.ts";
 import type {
@@ -52,8 +53,7 @@ export interface Handovers {
   create(
     viewer: Viewer,
     occurrenceId: number,
-    handler: string,
-    action: string,
+    request: HandoverRequest,
   ): Promise<CreateHandoverResult>;
   cancel(viewer: Viewer, id: number): Promise<CancelHandoverResult>;
   get(id: number): Promise<Handover | null>;

@@ -39,7 +39,14 @@ pnpm --dir sdk/typescript run check        # typecheck, lint, dead code, duplica
 pnpm --dir sdk/typescript run fix          # auto-fix formatting and lint
 pnpm --dir sdk/typescript run dev          # a fake Achtung server on :8790, to try a handler against
 pnpm --recursive --filter './handlers/*' run check   # the handlers in handlers/, each a package written with the SDK
+handlers/herdr-agent/scripts/package.sh [build]      # pack the herdr agent handler into dist/: one archive that needs only Node
+handlers/herdr-agent/scripts/try-package.sh <archive>   # install it into an empty home and start it (CI does both)
 ```
+
+A push to `main` that touches `handlers/herdr-agent/` or `sdk/typescript/` publishes that
+archive as a GitHub release (`.github/workflows/release-handlers.yml`), tagged
+`herdr-agent-<version>-<commit count>`. Its publish job may write releases and runs
+nothing from the repository: keep it that way.
 
 The public website (achtunk8s.io) is an Astro static site in `website/`. Pushes to `main`
 that touch it deploy it to Cloudflare (`.github/workflows/website.yml`, after its check). Read

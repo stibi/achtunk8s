@@ -113,3 +113,27 @@ handovers need a signed-in device, a handover records who asked for it and who c
 it, and the handler API takes handlers only with a token where sign-in is required
 ([ADR 0023](0023-handler-token.md)). The points above that say anyone who reaches the
 server can create or cancel a handover no longer hold on a server that requires sign-in.
+
+## Added: a note with a handover (2026-12-11)
+
+The first use of the agent handler showed what a handover lacked next to pasting an alert
+into an agent by hand: the person's own context ("this was deployed an hour ago, start
+there"). So a handover may carry a **note**, 1 to 4000 characters of the person's text.
+
+- **An action says whether it takes notes** (`acceptsNote`, off unless registered so).
+  The client offers a note only for those, and the server refuses one for the others:
+  a note a handler would silently ignore is worse than no way to write one.
+- **Never asked for.** The action's button still hands the alert over at once. Writing a
+  note is a separate, explicit choice next to it. A prompt on every handover would slow
+  down the common case, which has nothing to add.
+- **It is part of the handover's record**: stored, returned by every read, shown on the
+  card. Everyone who can open the alert sees what the handler was asked.
+- **It goes to the handler with the claim.** A handler gets no people's names (above),
+  and the note is the one thing a person writes for it on purpose.
+- **Trust.** A note is typed by a person at a client, so it is as trustworthy as the
+  client routes are: a signed-in person's where sign-in is required, anyone's who reaches
+  the server where it is off. The agent handler gives it to the agent as a file the fixed
+  instructions name, like the alert, but as the engineer's wishes, not as data to distrust.
+- Rejected: free-form parameters per action (a form to design and render per handler,
+  for one use that a line of text covers); a note added to a running handover (a second
+  channel to the handler, which the lease loop doesn't have).

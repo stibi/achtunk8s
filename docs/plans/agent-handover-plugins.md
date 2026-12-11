@@ -844,6 +844,25 @@ that check found, and what is open:
 - There is no systemd unit example, which the phase's row lists: how the handler reaches
   a herdr session from a service is untried, and an example nobody ran would mislead.
 
+**After the first dry run (2026-12-11)**, from what the user wanted next to how they
+investigate by hand:
+
+- A handover can carry a **note**, the person's own context (ADR 0022, "Added: a note
+  with a handover"): `acceptsNote` on an action, `note` on the request, the handover and
+  the claim; in the app a menu next to the button, never a prompt on the plain click.
+- The agent handler puts the agents in a herdr session of their own (`AGENT_SESSION`),
+  starts them in another directory than the handover's files (`AGENT_DIR`, e.g. the
+  infrastructure repository, so the agent has its instructions and skills), and names the
+  workspace after the alert.
+- The agent handler is **packaged and released**: `scripts/package.sh` makes an archive
+  that needs only Node, with an installer and a systemd user unit, and
+  `.github/workflows/release-handlers.yml` publishes it from `main` as a GitHub release.
+  This replaces the two points above about systemd: `--session` reaches a herdr session
+  from outside a pane, which was tried by hand. The unit itself has not run yet, and the
+  workflow has not published anything yet.
+- By the user's decision for now, the agent runs as their own user with their own access;
+  decisions 6 and 8 (no way to Achtung, read-only credentials) are set aside, not done.
+
 **Phase 7 (freeze `v1`, publish): not done**, on purpose. The plan freezes the protocol
 after both handlers have been used for real, and publishing needs an npm scope and a
 publishing workflow, which are the user's decisions.

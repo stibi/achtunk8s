@@ -31,7 +31,8 @@ POST /api/handler/v0/handovers/{id}/result           succeeded or failed: the en
    404 (the server forgot you). An action has an id, a title (the button), a
    description (its help text), a timeout (60 to 3600 seconds, default 900) and
    `appliesTo`: instances, severities and exact labels, all of which must match; leave
-   it out to offer the action on every alert.
+   it out to offer the action on every alert. With `acceptsNote: true` a person may add
+   a note of their own when handing an alert over (below).
 2. **Claim in a loop.** The request is held for up to `wait` seconds (default 10, at
    most 30; over 10 needs a gateway that doesn't cut requests off at 15 seconds). 200
    is a handover; 204 means ask again; 503 means too many claims are waiting (100), so pause
@@ -40,7 +41,7 @@ POST /api/handler/v0/handovers/{id}/result           succeeded or failed: the en
    handover counts as connected.
 3. **A claimed handover is yours alone and is given out once.** The answer carries the
    occurrence, its events and its other occurrences as `GET /api/occurrences/{id}`
-   returns them, a `claimToken`, `leaseSeconds` (120) and `deadlineAt`. If you crash
+   returns them, a `claimToken`, `leaseSeconds` (120), `deadlineAt` and `note`. If you crash
    after the claim, the handover fails two minutes later; it is not handed out again.
 4. **Call progress at least every `leaseSeconds`**, with the `Achtung-Claim: <claimToken>`
    header. A `message` (up to 500 characters) is shown to the person waiting; without
@@ -68,6 +69,13 @@ requested ──claim──▶ running ──result──▶ succeeded | failed
 - A person creates a handover with the action's button (`POST
   /api/occurrences/{id}/handovers`). While one of that action is requested or running
   for the occurrence, asking again returns that one.
+- **A note.** For an action registered with `acceptsNote`, the person may send a `note`
+  with the request: their own context or wishes, 1 to 4000 characters. The claim carries
+  it (`note`, null when there is none), and the handover shows it to everyone who can
+  open the alert. A note for an action that takes none is a 409; one sent while a
+  handover of the action is active is dropped with the rest of the request. A note is a
+  person's text, typed at a client: where the server requires sign-in, a signed-in
+  person's. Still pass it to an agent as a file or as data, never on a command line.
 - The server judges leases, deadlines and expiry against the clock on every call, so
   they are exact. Nothing is retried automatically: a retry is a person asking again.
 - At most 20 handovers are requested or running on a server, 50 handlers are

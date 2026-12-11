@@ -105,3 +105,28 @@ private func detail(_ handovers: [Handover]) -> OccurrenceDetail {
     #expect(byGrace.statusLine == "Cancelled by Grace Example")
     #expect(handover(2, cancelled).statusLine == "Cancelled")
 }
+
+@Test func aNoteIsSentTrimmedAndOnlyWhenItSaysSomethingWithinTheLimit() {
+    #expect(HandoverNote.sendable("  Start with the rollout.\n") == "Start with the rollout.")
+    #expect(HandoverNote.sendable(" \n\t") == nil)
+    #expect(HandoverNote.sendable(String(repeating: "a", count: 4000))?.count == 4000)
+    #expect(HandoverNote.sendable(String(repeating: "a", count: 4001)) == nil)
+    // Counted as it would be sent: spaces around it don't make it too long.
+    #expect(HandoverNote.sendable(" " + String(repeating: "a", count: 4000) + " ") != nil)
+}
+
+@Test func onlyANoteThatIsTooLongHasAProblemToShow() {
+    #expect(HandoverNote.problem(with: "") == nil)
+    #expect(HandoverNote.problem(with: "Start with the rollout.") == nil)
+    #expect(
+        HandoverNote.problem(with: String(repeating: "a", count: 4012))
+            == "12 characters too long")
+}
+
+@Test func aNotesLengthIsCountedAsTheServerCountsIt() {
+    // An emoji is one character to a person and two UTF-16 units to the server.
+    let emoji = String(repeating: "🔥", count: 2001)
+    #expect(HandoverNote.sendable(emoji) == nil)
+    #expect(HandoverNote.problem(with: emoji) == "2 characters too long")
+    #expect(HandoverNote.sendable(String(repeating: "🔥", count: 2000)) != nil)
+}

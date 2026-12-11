@@ -1,0 +1,23 @@
+# The herdr agent handler as a systemd user service: it runs as you, next to your herdr.
+#   systemctl --user enable --now achtung-herdr-agent
+# install.sh puts this file in ~/.config/systemd/user/. To keep it running while you are
+# logged out: loginctl enable-linger "$USER"
+[Unit]
+Description=Achtung handler: a coding agent in herdr investigates alerts
+Documentation=https://github.com/stibi/achtunk8s/tree/main/handlers/herdr-agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Holds the handler's token: keep it readable by you alone (chmod 600).
+EnvironmentFile=%E/achtung/herdr-agent.env
+ExecStart=%h/.local/share/achtung-herdr-agent/current/bin/achtung-herdr-agent
+Restart=always
+RestartSec=5
+# Settings it can't start with (exit 78): restarting wouldn't fix them.
+RestartPreventExitStatus=78
+# A running investigation is told to stop and gets a moment to say so.
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target

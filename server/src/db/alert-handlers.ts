@@ -11,6 +11,8 @@ const actions = z.array(
     title: z.string(),
     description: z.string(),
     timeoutSeconds: z.number(),
+    // Absent in registrations stored before notes existed.
+    acceptsNote: z.boolean().default(false),
     appliesTo: z.object({
       instances: z.array(z.string()),
       severities: z.array(z.enum(["critical", "warning", "info", "unknown"])),

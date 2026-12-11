@@ -54,6 +54,11 @@ export interface ActionRegistration {
   readonly description?: string;
   /** How long one handover may run, 60 to 3600 seconds; 900 when left out. */
   readonly timeoutSeconds?: number;
+  /**
+   * Whether a person may add a note when handing an alert over: their own context or
+   * wishes, in the claim's `note`. Not when left out.
+   */
+  readonly acceptsNote?: boolean;
   readonly appliesTo?: ActionScope;
 }
 
@@ -74,6 +79,12 @@ export interface ClaimedHandover {
   readonly leaseSeconds: number;
   readonly deadlineAt: string;
   readonly requestedAt: string;
+  /**
+   * What the person who asked wrote for this handover, at most 4000 characters; null when
+   * nothing. Only for an action registered with `acceptsNote`. A person wrote it at a client:
+   * as trustworthy as the server's sign-in makes it.
+   */
+  readonly note: string | null;
   readonly occurrence: Occurrence;
   /** Oldest first. */
   readonly events: readonly OccurrenceEvent[];

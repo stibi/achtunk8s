@@ -38,6 +38,7 @@ describe("POST /api/handler/v0/handlers/{handler}/claim", () => {
       leaseSeconds: 120,
       deadlineAt: "2026-11-15T10:10:20.000Z",
       requestedAt: "2026-11-15T10:00:00.000Z",
+      note: null,
       ...detail,
     });
     expect(Object.keys(response.json()).sort()).toEqual([
@@ -47,6 +48,7 @@ describe("POST /api/handler/v0/handlers/{handler}/claim", () => {
       "events",
       "id",
       "leaseSeconds",
+      "note",
       "occurrence",
       "otherOccurrences",
       "requestedAt",

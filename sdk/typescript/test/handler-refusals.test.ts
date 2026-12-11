@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { handlerClient } from "../src/client.ts";
 import { runHandler } from "../src/run-handler.ts";
@@ -75,5 +77,22 @@ describe("handlerClient", () => {
     expect(await handlerClient({ server: server.url, id: "nobody" }).claim(0)).toEqual({
       kind: "unregistered",
     });
+  });
+
+  it("reads a claim from a server older than notes as one without a note", async () => {
+    // Such a server's claim has no `note` at all.
+    const old = createServer((_request, response) => {
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ id: 4, action: "look", claimToken: "t" }));
+    });
+    await new Promise<void>((resolve) => old.listen(0, "127.0.0.1", resolve));
+    onTestFinished(() => void old.close());
+    const { port } = old.address() as AddressInfo;
+
+    const answer = await handlerClient({ server: `http://127.0.0.1:${port}`, id: "tester" }).claim(
+      0,
+    );
+
+    expect(answer).toMatchObject({ kind: "claimed", handover: { id: 4, note: null } });
   });
 });

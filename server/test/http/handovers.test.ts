@@ -34,6 +34,7 @@ describe("POST /api/occurrences/{id}/handovers", () => {
       state: "requested",
       requestedAt: "2026-11-15T10:00:00.000Z",
       requestedBy: null,
+      note: null,
       cancelledBy: null,
       claimedAt: null,
       deadlineAt: null,

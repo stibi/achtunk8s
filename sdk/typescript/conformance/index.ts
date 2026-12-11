@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
 import { clockScenarios, type Scenario } from "./clock.ts";
+import { noteScenarios } from "./notes.ts";
 import {
   answer,
   cancel,
@@ -43,6 +44,7 @@ export const scenarios: readonly Scenario[] = [
           action: "look",
           title: "Look at It",
           description: "Looks.",
+          acceptsNote: false,
           available: true,
           lastSeenAt: null,
         },
@@ -287,5 +289,6 @@ export const scenarios: readonly Scenario[] = [
       assert.equal((await cancel(target, id)).status, 409);
     },
   },
+  ...noteScenarios,
   ...clockScenarios,
 ];

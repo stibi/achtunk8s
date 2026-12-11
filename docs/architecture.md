@@ -382,7 +382,9 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   handlers/{handler}/claim?wait=`, `POST handovers/{id}/progress` and `/result`. It is
   public and versioned in its path; `v0` may change.
 - **Client routes** (`src/http/handovers.ts`): `POST /api/occurrences/{id}/handovers`
-  with `{ handler, action }` (201, or 200 with the one already requested or running),
+  with `{ handler, action, note? }` (201, or 200 with the one already requested or running;
+  the note, a person's own context for the handler, only for an action registered with
+  `acceptsNote`, and handed to the handler with the claim),
   `GET /api/handovers?state=&cursor=&limit=` (newest first), `GET /api/handovers/{id}`,
   `POST /api/handovers/{id}/cancel`. `GET /api/occurrences/{id}` also carries `actions`
   (those whose `appliesTo` matches, with `available`: the handler called within 90
@@ -439,7 +441,9 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   of this Mac's is still active, so it also works without the stream.
   `HandoverWatch` remembers, in memory, the handovers this Mac asked for; when one ends,
   this Mac gets a notification ("… finished: …", Settings › Notifications), and no other
-  Mac does. Demo mode has two made-up plugins (`demo-server.py`).
+  Mac does. An action that takes a note has a menu next to its button, "Hand Over with a
+  Note…", which opens a sheet (`HandoverNoteSheet`); the button itself never asks. The
+  card shows a handover's note. Demo mode has two made-up plugins (`demo-server.py`).
 - **Handlers in this repository** (`handlers/`, workspace packages written with the SDK,
   checked together: `pnpm --recursive --filter './handlers/*' run check`).
   `handlers/llm-analysis` asks a language model what an alert means, over the
@@ -449,7 +453,12 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   writes the alert to a file, gives the agent fixed instructions naming that file and a
   result file, follows the agent through herdr's CLI (`src/herdr.ts`, argument vectors
   only), says in the alert when the agent waits for a person, and posts the result file.
-  What the agent may touch is the operator's to bound; its README says how.
+  A handover's note becomes a file of its own that the instructions name. The agent can
+  start in another directory than the one its files are in (`AGENT_DIR`, e.g. a repository
+  with its instructions), in a named herdr session (`AGENT_SESSION`), in a workspace named
+  after the alert. What the agent may touch is the operator's to bound; its README says how.
+  It is released from `main` as an archive with an installer and a systemd user unit
+  (`scripts/package.sh`, `.github/workflows/release-handlers.yml`).
 - A result is untrusted text from another program. Links must be `http` or `https`
   (checked on the way in); clients render the body as text and load nothing from it.
 

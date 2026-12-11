@@ -30,6 +30,7 @@ export interface StoredHandover {
   readonly title: string;
   readonly timeoutSeconds: number;
   readonly requestedAt: Date;
+  readonly note: string | null;
   state: HandoverState;
   claimedAt: Date | null;
   leaseExpiresAt: Date | null;
@@ -89,6 +90,7 @@ function isAction(action: ActionRegistration): boolean {
     idRule.test(action.id) &&
     isText(action.title, 1, 40) &&
     isText(action.description ?? "", 0, 200) &&
+    typeof (action.acceptsNote ?? false) === "boolean" &&
     Number.isInteger(timeout) &&
     timeout >= 60 &&
     timeout <= 3600
@@ -108,6 +110,9 @@ export function isRegistration(id: string, registration: Registration): boolean 
     actions.every(isAction)
   );
 }
+
+/** A handover's note the server takes: none, or 1 to 4000 characters. */
+export const isNote = (note: unknown) => note === undefined || isText(note, 1, 4000);
 
 /** A progress message the server takes: none, or 1 to 500 characters. */
 export const isMessage = (message: unknown) => message === undefined || isText(message, 1, 500);

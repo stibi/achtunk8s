@@ -321,6 +321,10 @@ components:
           description: Who asked for it; null when nobody was signed in (ADR 0028)
           allOf:
             - $ref: "#/components/schemas/Actor"
+        note:
+          nullable: true
+          description: What the person who asked wrote for the handler; null when nothing
+          type: string
         cancelledBy:
           nullable: true
           description: "Cancelled: who cancelled it; null when nobody was signed in, and
@@ -394,6 +398,7 @@ components:
         - state
         - requestedAt
         - requestedBy
+        - note
         - cancelledBy
         - claimedAt
         - deadlineAt
@@ -420,6 +425,11 @@ components:
         description:
           type: string
           description: The button's help text
+        acceptsNote:
+          description: Whether a handover of it may carry a note; one for an action that
+            takes none is refused. Always sent; optional so that a client also
+            reads a server from before notes
+          type: boolean
         available:
           type: boolean
           description: Whether the handler is connected; a handover for one that isn't is
@@ -436,6 +446,81 @@ components:
         - description
         - available
         - lastSeenAt
+    AlertHandler:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+        actions:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                pattern: ^[a-z0-9][a-z0-9-]{0,62}$
+                description: Unique within the handler
+              title:
+                type: string
+                minLength: 1
+                maxLength: 40
+                description: What the button says
+              description:
+                type: string
+                maxLength: 200
+                description: The button's help text
+              timeoutSeconds:
+                type: integer
+                minimum: 60
+                maximum: 3600
+                description: How long one handover may run before it times out
+              acceptsNote:
+                type: boolean
+                description: "Whether a person may add a note when handing an alert over: their
+                  own context or wishes, in the claim's note"
+              appliesTo:
+                type: object
+                properties:
+                  instances:
+                    type: array
+                    items:
+                      type: string
+                    description: "Empty: every instance"
+                  severities:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - critical
+                        - warning
+                        - info
+                        - unknown
+                    description: "Empty: every severity"
+                  labels:
+                    type: object
+                    additionalProperties:
+                      type: string
+                required:
+                  - instances
+                  - severities
+                  - labels
+            required:
+              - id
+              - title
+              - description
+              - timeoutSeconds
+              - acceptsNote
+              - appliesTo
+      required:
+        - id
+        - name
+        - version
+        - actions
+      description: The handler as registered, with defaults filled in
     HandoverPage:
       type: object
       properties:
@@ -1077,76 +1162,6 @@ components:
       required:
         - kind
       description: What changed
-    AlertHandler:
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        version:
-          type: string
-        actions:
-          type: array
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                pattern: ^[a-z0-9][a-z0-9-]{0,62}$
-                description: Unique within the handler
-              title:
-                type: string
-                minLength: 1
-                maxLength: 40
-                description: What the button says
-              description:
-                type: string
-                maxLength: 200
-                description: The button's help text
-              timeoutSeconds:
-                type: integer
-                minimum: 60
-                maximum: 3600
-                description: How long one handover may run before it times out
-              appliesTo:
-                type: object
-                properties:
-                  instances:
-                    type: array
-                    items:
-                      type: string
-                    description: "Empty: every instance"
-                  severities:
-                    type: array
-                    items:
-                      type: string
-                      enum:
-                        - critical
-                        - warning
-                        - info
-                        - unknown
-                    description: "Empty: every severity"
-                  labels:
-                    type: object
-                    additionalProperties:
-                      type: string
-                required:
-                  - instances
-                  - severities
-                  - labels
-            required:
-              - id
-              - title
-              - description
-              - timeoutSeconds
-              - appliesTo
-      required:
-        - id
-        - name
-        - version
-        - actions
-      description: The handler as registered, with defaults filled in
     ClaimedHandover:
       type: object
       properties:
@@ -1177,6 +1192,12 @@ components:
         requestedAt:
           type: string
           format: date-time
+        note:
+          nullable: true
+          description: What the person who asked wrote for the handler, at most 4000
+            characters; null when nothing. Only for an action registered with
+            acceptsNote
+          type: string
         occurrence:
           $ref: "#/components/schemas/Occurrence"
         events:
@@ -1196,6 +1217,7 @@ components:
         - leaseSeconds
         - deadlineAt
         - requestedAt
+        - note
         - occurrence
         - events
         - otherOccurrences
@@ -2249,9 +2271,10 @@ paths:
         handler takes it when it next asks for work. While a handover of that
         action is requested or running for the occurrence, that one is returned
         (200) and nothing new is made. One no handler takes within 10 minutes
-        expires. 404: no such occurrence. 409: no handler offers the action, it
-        isn't for this alert, or its handler isn't connected. 503: 20 handovers
-        are requested or running already."
+        expires. A note sent with one that exists already is dropped. 404: no
+        such occurrence. 409: no handler offers the action, it isn't for this
+        alert, its handler isn't connected, or it takes no note and one was
+        sent. 503: 20 handovers are requested or running already."
       requestBody:
         required: true
         content:
@@ -2267,6 +2290,13 @@ paths:
                   type: string
                   pattern: ^[a-z0-9][a-z0-9-]{0,62}$
                   description: The action, as the occurrence's detail lists it
+                note:
+                  description: The person's own context or wishes for the handler, for an action
+                    that takes a note (acceptsNote). Everyone who can open the
+                    alert reads it
+                  type: string
+                  minLength: 1
+                  maxLength: 4000
               required:
                 - handler
                 - action
@@ -2497,6 +2527,11 @@ paths:
                         minimum: 60
                         maximum: 3600
                         description: How long one handover may run before it times out
+                      acceptsNote:
+                        default: false
+                        type: boolean
+                        description: "Whether a person may add a note when handing an alert over: their
+                          own context or wishes, in the claim's note"
                       appliesTo:
                         default: {}
                         type: object

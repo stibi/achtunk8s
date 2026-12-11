@@ -1,0 +1,9 @@
+#!/bin/sh
+# Starts the handler from its package. NODE_BIN names Node 24 when `node` isn't it or isn't
+# on the PATH, as under systemd.
+set -eu
+self=$(readlink -f -- "$0")
+package=$(CDPATH='' cd -- "$(dirname -- "$self")/.." && pwd)
+ACHTUNG_HANDLER_VERSION=$(cat "$package/VERSION")
+export ACHTUNG_HANDLER_VERSION
+exec "${NODE_BIN:-node}" "$package/handlers/herdr-agent/src/main.ts" "$@"

@@ -20,10 +20,14 @@ extension NotificationSetting {
 // Handing an alert over to a plugin (ADR 0022): ask, cancel, and follow what comes back.
 extension InboxModel {
     /// Hands the occurrence over to a handler's action, and shows the handover in its
-    /// detail. Returns why it failed, e.g. the handler isn't connected any more.
-    func handOver(_ occurrence: Occurrence, to offer: ActionOffer) async -> ServerError? {
+    /// detail. `note` is what the person wrote for the handler, if they chose to. Returns
+    /// why it failed, e.g. the handler isn't connected any more.
+    func handOver(_ occurrence: Occurrence, to offer: ActionOffer, note: String? = nil) async
+        -> ServerError?
+    {
         do throws(ServerError) {
-            let handover = try await server.handOver(occurrenceID: occurrence.id, to: offer)
+            let handover = try await server.handOver(
+                occurrenceID: occurrence.id, to: offer, note: note)
             if handover.isActive {
                 handoverWatch.pending[handover.id] = occurrence.alert.title
             }

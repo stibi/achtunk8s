@@ -12,6 +12,7 @@
     "id": 3,
     "name": "Ada Example"
   },
+  "note": null,
   "cancelledBy": {
     "id": 5,
     "name": "Grace Example"

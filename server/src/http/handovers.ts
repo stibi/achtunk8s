@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { claimWithinMs, maxActiveHandovers } from "../domain/handover.ts";
+import { claimWithinMs, maxActiveHandovers, maxNoteLength } from "../domain/handover.ts";
 import type { Api, Handovers } from "./api-contract.ts";
 import { errorBody } from "./api-schemas.ts";
+import { text } from "./handler-schemas.ts";
 import { handoverBody, handoverId, handoverStates, toHandoverBody } from "./handover-schemas.ts";
 
 // What a client does with handovers (ADR 0022): ask for one, cancel it, read them. Behind
@@ -14,6 +15,15 @@ const notFound = { error: "Handover not found" };
 const createRequest = z.object({
   handler: handoverId.describe("The handler offering the action"),
   action: handoverId.describe("The action, as the occurrence's detail lists it"),
+  note: text
+    .trim()
+    .min(1)
+    .max(maxNoteLength)
+    .optional()
+    .describe(
+      "The person's own context or wishes for the handler, for an action that takes a note (acceptsNote). " +
+        "Everyone who can open the alert reads it",
+    ),
 });
 
 const pageBody = z
@@ -50,7 +60,8 @@ export function registerHandoverRoutes(api: Api, handovers: Handovers): void {
           "Asks the handler to act on this alert, e.g. to investigate it. The handler takes it when it next asks for work. " +
           "While a handover of that action is requested or running for the occurrence, that one is returned (200) and nothing new is made. " +
           `One no handler takes within ${claimWithinMs / 60_000} minutes expires. ` +
-          "404: no such occurrence. 409: no handler offers the action, it isn't for this alert, or its handler isn't connected. " +
+          "A note sent with one that exists already is dropped. " +
+          "404: no such occurrence. 409: no handler offers the action, it isn't for this alert, its handler isn't connected, or it takes no note and one was sent. " +
           `503: ${maxActiveHandovers} handovers are requested or running already.`,
         params: z.object({ id }),
         body: createRequest,
@@ -65,8 +76,9 @@ export function registerHandoverRoutes(api: Api, handovers: Handovers): void {
       },
     },
     async (request, reply) => {
-      const { handler, action } = request.body;
-      const result = await handovers.create(request.viewer, request.params.id, handler, action);
+      const { handler, action, note = null } = request.body;
+      const asked = { handler, action, note };
+      const result = await handovers.create(request.viewer, request.params.id, asked);
       switch (result.kind) {
         case "created":
           return reply.code(201).send(toHandoverBody(result.handover));
@@ -81,7 +93,11 @@ export function registerHandoverRoutes(api: Api, handovers: Handovers): void {
       }
     },
   );
+  registerListRoute(api, handovers);
+  registerHandoverRoute(api, handovers);
+}
 
+function registerListRoute(api: Api, handovers: Handovers): void {
   api.get(
     "/api/handovers",
     {
@@ -111,8 +127,6 @@ export function registerHandoverRoutes(api: Api, handovers: Handovers): void {
       };
     },
   );
-
-  registerHandoverRoute(api, handovers);
 }
 
 function registerHandoverRoute(api: Api, handovers: Handovers): void {

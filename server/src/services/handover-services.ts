@@ -15,6 +15,7 @@ import {
   cancelHandover,
   createHandover,
   getHandover,
+  type HandoverRequest,
   handoversOf,
   listAllHandovers,
   sweepHandovers,
@@ -36,8 +37,8 @@ export function handoverServicesFor(
   return {
     of: (occurrence: Parameters<typeof handoversOf>[2]) => handoversOf(db, change, occurrence),
     // Changes record who made them (ADR 0028).
-    create: (viewer: Viewer, occurrenceId: number, handler: string, action: string) =>
-      createHandover(db, change, viewer, occurrenceId, handler, action),
+    create: (viewer: Viewer, occurrenceId: number, request: HandoverRequest) =>
+      createHandover(db, change, viewer, occurrenceId, request),
     cancel: (viewer: Viewer, id: number) => cancelHandover(change, viewer, id),
     get: (id: number) => getHandover(db, change, id),
     list: (filter: Parameters<typeof listAllHandovers>[2]) => listAllHandovers(db, change, filter),

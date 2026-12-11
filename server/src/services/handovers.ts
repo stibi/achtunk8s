@@ -29,9 +29,18 @@ export interface ActionOffer {
   readonly action: string;
   readonly title: string;
   readonly description: string;
+  /** Whether a handover of it may carry a note. */
+  readonly acceptsNote: boolean;
   /** Whether its handler is connected, so a handover would be taken. */
   readonly available: boolean;
   readonly lastSeenAt: Date;
+}
+
+/** What a client asks for: an action of a handler, with a note for it if the person wrote one. */
+export interface HandoverRequest {
+  readonly handler: string;
+  readonly action: string;
+  readonly note: string | null;
 }
 
 export type CreateHandoverResult =
@@ -87,6 +96,7 @@ export async function handoversOf(db: Database, change: ChangeHandovers, occurre
           action: action.id,
           title: action.title,
           description: action.description,
+          acceptsNote: action.acceptsNote,
           available: isConnected(handler, running, now),
           lastSeenAt: handler.lastSeenAt,
         }),
@@ -121,8 +131,7 @@ export async function createHandover(
   change: ChangeHandovers,
   viewer: Viewer,
   occurrenceId: number,
-  handlerId: string,
-  actionId: string,
+  { handler: handlerId, action: actionId, note }: HandoverRequest,
 ): Promise<CreateHandoverResult> {
   const occurrence = await findOccurrence(db, occurrenceId, null);
   if (occurrence === null) {
@@ -132,6 +141,9 @@ export async function createHandover(
     const offer = await offered(tx, occurrence, handlerId, actionId);
     if (typeof offer === "string") {
       return refused(offer);
+    }
+    if (note !== null && !offer.action.acceptsNote) {
+      return refused("This action takes no note");
     }
     const active = await listActiveHandovers(tx);
     const existing = active.find(
@@ -161,6 +173,7 @@ export async function createHandover(
         actionTitle: offer.action.title,
         timeoutSeconds: offer.action.timeoutSeconds,
         requestedBy: viewer?.actor.id ?? null,
+        note,
       },
       now,
     );
