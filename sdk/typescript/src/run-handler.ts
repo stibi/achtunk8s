@@ -148,7 +148,7 @@ async function repeated(
       if (!stopping.aborted) {
         report({ kind: "error", during: "claiming", error });
         pause = nextPause(pause);
-        await untilAborted(stopping, sleep(pause));
+        await paused(pause, stopping);
       }
     }
   }
@@ -157,6 +157,22 @@ async function repeated(
 const nextPause = (pause: number) => Math.min(maxPause, Math.max(1000, pause * 2));
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms).unref());
+
+/**
+ * Waits `ms`, or until `signal` aborts. Unlike `sleep` it keeps the process alive: while the
+ * server is away this timer is all the loop has, and without it Node would exit.
+ */
+function paused(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 /** Waits for `work`, or for `signal` to abort, whichever comes first. */
 async function untilAborted(signal: AbortSignal, work: Promise<unknown>): Promise<void> {

@@ -10,6 +10,10 @@ set -eu
 service=yes
 [ "${1:-}" = "--no-service" ] && service=no
 package=$(CDPATH='' cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
+if [ ! -f "$package/VERSION" ]; then
+  echo "This is the repository's copy, not a package. Download a release, or build one with scripts/package.sh, and run the install.sh in it." >&2
+  exit 1
+fi
 version=$(cat "$package/VERSION")
 case $version in
   '' | *[!A-Za-z0-9.+_-]*)
