@@ -48,6 +48,12 @@ export interface HandlerClient {
   answer(handover: ClaimedHandover, result: HandoverResult): Promise<Answered>;
 }
 
+/** The claim's body as a handover. A server from before notes sends none: null, not missing. */
+function claimed(body: unknown): ClaimedHandover {
+  const handover = body as ClaimedHandover;
+  return { ...handover, note: handover.note ?? null };
+}
+
 export function handlerClient(options: ClientOptions): HandlerClient {
   const api = `${options.server.replace(/\/+$/, "")}/api/handler/v0`;
   const send = options.fetch ?? fetch;
@@ -82,7 +88,7 @@ export function handlerClient(options: ClientOptions): HandlerClient {
       const response = await call("POST", `${handlerPath}/claim?wait=${waitSeconds}`, { signal });
       switch (response.status) {
         case 200:
-          return { kind: "claimed", handover: (await response.json()) as ClaimedHandover };
+          return { kind: "claimed", handover: claimed(await response.json()) };
         case 204:
           return { kind: "none" };
         case 404:

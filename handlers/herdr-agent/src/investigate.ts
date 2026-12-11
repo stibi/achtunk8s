@@ -3,12 +3,13 @@ import { join } from "node:path";
 import {
   type Action,
   agentReport,
+  type ClaimedHandover,
   type HandleContext,
   type HandoverResult,
 } from "@achtung/handover-sdk";
 import type { Config } from "./config.ts";
 import { type Herdr, HerdrError } from "./herdr.ts";
-import { instructions } from "./instructions.ts";
+import { type HandoverFiles, instructions } from "./instructions.ts";
 
 /** How the investigation waits between looks at the agent; tests make it instant. */
 export interface Pace {
@@ -143,6 +144,49 @@ async function started(
 }
 
 /**
+ * Writes what the agent reads, the alert and the note if there is one, into the handover's
+ * own folder, and says where its findings go.
+ */
+async function prepared(workDir: string, handover: ClaimedHandover): Promise<HandoverFiles> {
+  const folder = join(workDir, "handovers", String(handover.id));
+  const files = {
+    alert: join(folder, "alert.md"),
+    result: join(folder, "result.md"),
+    note: handover.note === null ? null : join(folder, "note.md"),
+  };
+  await mkdir(folder, { recursive: true });
+  await writeFile(files.alert, agentReport(handover));
+  // Files left by an earlier run of this id, e.g. on a fake server, aren't this one's.
+  await rm(files.result, { force: true });
+  await rm(join(folder, "note.md"), { force: true });
+  if (files.note !== null && handover.note !== null) {
+    await writeFile(files.note, `${handover.note}\n`);
+  }
+  return files;
+}
+
+/**
+ * The workspace's name in herdr: the alert's title and where it fires, so a person finds
+ * it among others, and the handover's number, which makes it unique. Only letters, digits
+ * and plain punctuation of the title are kept: other systems wrote it, and it is an
+ * argument to herdr.
+ */
+export function workspaceLabel({ id, occurrence }: ClaimedHandover): string {
+  const plain = (text: string) =>
+    text
+      .replaceAll(/[^\p{L}\p{N} ._:/()-]+/gu, " ")
+      .replaceAll(/\s+/g, " ")
+      .replace(/^[^\p{L}\p{N}]+/u, "")
+      .trim();
+  // Cut by character, not by UTF-16 unit: half a character isn't text the server takes.
+  const cut = (text: string, length: number) => [...text].slice(0, length).join("").trim();
+  const title = cut(plain(occurrence.title), 48);
+  const instance = cut(plain(occurrence.instance), 20);
+  const name = [title, instance === "" ? "" : `(${instance})`].filter((part) => part !== "");
+  return name.length === 0 ? `achtung-${id}` : `${name.join(" ")} #${id}`;
+}
+
+/**
  * The action this handler offers: an agent in a herdr workspace of its own investigates the
  * alert and writes its findings to a file, which the handler posts. The agent gets the
  * alert as a file and fixed instructions; it never holds the handover's claim token and has
@@ -159,34 +203,28 @@ export function investigateAction(
     title: config.title,
     description:
       `Starts a ${config.agentKind} agent in herdr that looks into the alert, read-only, and ` +
-      "reports what it found. You can open its workspace and steer it.",
+      "reports what it found. You can open its workspace and steer it. A note reaches the agent.",
     timeoutSeconds: config.timeoutSeconds,
+    acceptsNote: true,
     handle: async (handover, context) => {
       // The id names a folder and an agent: a number, whatever a server claims to send.
       if (!Number.isSafeInteger(handover.id) || handover.id < 1) {
         throw new Error("The server sent a handover without a usable id");
       }
-      const folder = join("handovers", String(handover.id));
-      const alertFile = join(folder, "alert.md");
-      const resultFile = join(folder, "result.md");
-      const resultPath = join(config.workDir, resultFile);
-      await mkdir(join(config.workDir, folder), { recursive: true });
-      await writeFile(join(config.workDir, alertFile), agentReport(handover));
-      // A file left by an earlier run of this id, e.g. on a fake server, isn't the answer.
-      await rm(resultPath, { force: true });
-
+      const files = await prepared(config.workDir, handover);
       const agent = `inv-${handover.id}`;
-      const label = `achtung-${handover.id}`;
-      const { workspace, pane } = await herdr.createWorkspace(config.workDir, label);
+      const label = workspaceLabel(handover);
+      const { workspace, pane } = await herdr.createWorkspace(config.agentDir, label);
       let agentStarted = false;
       try {
         await started(herdr, config, agent, pane, label, context, pace);
         agentStarted = true;
         // Cancelled or out of time while it started: nothing is typed into it.
         context.signal.throwIfAborted();
-        await herdr.prompt(agent, instructions(alertFile, resultFile, extraInstructions));
+        await herdr.prompt(agent, instructions(files, extraInstructions));
         await context.progress(`Agent ${agent} started in herdr, workspace ${label}`);
-        return await findings(herdr, { agent, workspace: label, resultPath }, context, pace);
+        const investigation = { agent, workspace: label, resultPath: files.result };
+        return await findings(herdr, investigation, context, pace);
       } finally {
         // A workspace whose agent never started has nothing to read or go on in.
         if (!config.keepWorkspace || !agentStarted) {

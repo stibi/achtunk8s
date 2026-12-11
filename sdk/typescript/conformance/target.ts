@@ -21,6 +21,7 @@ export interface Reply<T> {
 export interface HandoverView {
   readonly id: number;
   readonly state: HandoverState;
+  readonly note: string | null;
   readonly summary: string | null;
   readonly body: string | null;
   readonly links: readonly HandoverLink[];
@@ -35,6 +36,7 @@ export interface DetailView {
     readonly action: string;
     readonly title: string;
     readonly description: string;
+    readonly acceptsNote: boolean;
     readonly available: boolean;
   }[];
 }
@@ -70,10 +72,11 @@ export const register = (target: Target, body: unknown = registration) =>
 
 export const remove = (target: Target) => call(target, "DELETE", `${api}/handlers/${handler}`);
 
-export const handOver = (target: Target, action = "look") =>
+export const handOver = (target: Target, action = "look", note?: string) =>
   call<HandoverView>(target, "POST", `/api/occurrences/${target.occurrenceId}/handovers`, {
     handler,
     action,
+    ...(note === undefined ? {} : { note }),
   });
 
 export const detail = (target: Target) =>

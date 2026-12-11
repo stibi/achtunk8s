@@ -23,6 +23,8 @@ export interface AlertAction {
   readonly description: string;
   /** How long one handover may run before it times out. */
   readonly timeoutSeconds: number;
+  /** Whether a handover of it may carry a note from the person who asked. */
+  readonly acceptsNote: boolean;
   readonly appliesTo: ActionScope;
 }
 
@@ -49,6 +51,8 @@ export const maxActiveHandovers = 20;
 export const maxHandlers = 50;
 /** Progress lines kept per handover; later ones only renew the lease. */
 export const maxProgressEntries = 200;
+/** How long a handover's note may be, in characters. */
+export const maxNoteLength = 4000;
 
 /**
  * Whether a handler would take a handover: it called within `connectedWithinMs`, or it
@@ -141,6 +145,8 @@ export type Handover = HandoverProgress & {
   readonly requestedAt: Date;
   /** Who asked for it (ADR 0028); null when nobody was signed in. */
   readonly requestedBy: Actor | null;
+  /** What the person who asked wrote for the handler; null when nothing. */
+  readonly note: string | null;
   /** What the handler reported while working, oldest first. */
   readonly progress: readonly { readonly at: Date; readonly message: string }[];
 };

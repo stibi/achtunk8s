@@ -8,6 +8,7 @@ import {
   invalidResult,
   isActive,
   isMessage,
+  isNote,
   iso,
   isRegistration,
   refuse,
@@ -92,6 +93,7 @@ export class FakeHandovers {
           action: action.id,
           title: action.title,
           description: action.description ?? "",
+          acceptsNote: action.acceptsNote ?? false,
           available: this.#connected(handler, id, at),
           lastSeenAt: handler.lastSeenAt.toISOString(),
         })),
@@ -106,8 +108,11 @@ export class FakeHandovers {
     });
   }
 
-  create(occurrenceId: number, handlerId: string, actionId: string): Answer {
+  create(occurrenceId: number, handlerId: string, actionId: string, note?: string): Answer {
     const at = this.#settled();
+    if (!isNote(note)) {
+      return refuse(400, "body/note 1 to 4000 characters");
+    }
     const occurrence = this.#occurrence(occurrenceId);
     if (occurrence === undefined) {
       return refuse(404, "Occurrence not found");
@@ -116,6 +121,9 @@ export class FakeHandovers {
     const action = handler?.actions.find((candidate) => candidate.id === actionId);
     if (handler === undefined || action === undefined || !applies(action, occurrence)) {
       return refuse(409, "No handler offers this action for this alert");
+    }
+    if (note !== undefined && action.acceptsNote !== true) {
+      return refuse(409, "This action takes no note");
     }
     const existing = this.#handovers.find(
       (handover) =>
@@ -140,6 +148,7 @@ export class FakeHandovers {
       title: action.title,
       timeoutSeconds: action.timeoutSeconds ?? 900,
       requestedAt: at,
+      note: note?.trim() ?? null,
       state: "requested",
       claimedAt: null,
       leaseExpiresAt: null,
@@ -206,6 +215,7 @@ export class FakeHandovers {
       leaseSeconds: this.#leaseMs / 1000,
       deadlineAt: iso(handover.deadlineAt),
       requestedAt: iso(handover.requestedAt),
+      note: handover.note,
       occurrence,
       events: [],
       otherOccurrences: [],

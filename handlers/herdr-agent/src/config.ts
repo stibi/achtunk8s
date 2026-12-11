@@ -1,10 +1,16 @@
+import manifest from "../package.json" with { type: "json" };
+
 // The only module that reads the environment.
+
+const sourceVersion: string = manifest.version;
 
 export interface Config {
   /** The Achtung server, and this handler on it. */
   readonly server: string;
   readonly id: string;
   readonly token: string | undefined;
+  /** This handler's version, as the server and the alert's card show it. */
+  readonly version: string;
   /** What the button says. */
   readonly title: string;
   /** Agents investigating at once. */
@@ -16,8 +22,12 @@ export interface Config {
    * asking. Each handover gets `handovers/<id>/` in it.
    */
   readonly workDir: string;
+  /** Where the agents start, e.g. a repository with their instructions; `workDir` by default. */
+  readonly agentDir: string;
   /** The herdr command, and the agent it starts with which arguments. */
   readonly herdr: string;
+  /** The herdr session the agents' workspaces open in; herdr's own choice when absent. */
+  readonly session: string | undefined;
   readonly agentKind: string;
   readonly agentArgs: readonly string[];
   /** A file of the operator's own instructions, added to the fixed ones; none when absent. */
@@ -63,11 +73,29 @@ function identity(env: Env) {
   if (title.length > 40) {
     throw new Error("ACTION_TITLE must be at most 40 characters");
   }
+  // The package's launcher says which build it is; from a checkout it is the sources'.
+  const version = env["ACHTUNG_HANDLER_VERSION"]?.trim() || sourceVersion;
+  if (!/^[\w.+-]{1,40}$/.test(version)) {
+    throw new Error("ACHTUNG_HANDLER_VERSION must be a version, e.g. 0.1.0-212");
+  }
   const token = env["ACHTUNG_HANDLER_TOKEN"]?.trim() || undefined;
   if (token !== undefined && /[^\x21-\x7e]/.test(token)) {
     throw new Error("ACHTUNG_HANDLER_TOKEN must be one line of printable characters");
   }
-  return { id, title, token };
+  return { id, title, token, version };
+}
+
+/** Where herdr puts the agents: which of its sessions, and the directory they start in. */
+function placement(env: Env, workDir: string) {
+  const session = env["AGENT_SESSION"]?.trim() || undefined;
+  if (session !== undefined && !/^[A-Za-z0-9][\w.-]{0,63}$/.test(session)) {
+    throw new Error("AGENT_SESSION must be a herdr session's name: letters, digits, . _ -");
+  }
+  const agentDir = env["AGENT_DIR"]?.trim().replace(/\/+$/, "") || workDir;
+  if (!agentDir.startsWith("/")) {
+    throw new Error("AGENT_DIR must be an absolute path");
+  }
+  return { session, agentDir };
 }
 
 /** The configuration from the environment; throws naming what is wrong, never a value. */
@@ -89,15 +117,18 @@ export function loadConfig(env: Env = process.env): Config {
   if (!/^[a-z][a-z0-9]*$/.test(kind)) {
     throw new Error("AGENT_KIND must be one of herdr's agent kinds, e.g. claude");
   }
-  const { id, title, token } = identity(env);
+  const { id, title, token, version } = identity(env);
+  const workDir = required("WORK_DIR").replace(/\/+$/, "");
   return {
     server: required("ACHTUNG_URL"),
     id,
     token,
+    version,
     title,
     maxConcurrent: whole(env, "MAX_CONCURRENT", 1, 1, 10),
     timeoutSeconds: whole(env, "TIMEOUT_SECONDS", 1200, 60, 3600),
-    workDir: required("WORK_DIR").replace(/\/+$/, ""),
+    workDir,
+    ...placement(env, workDir),
     herdr: env["HERDR_BIN"]?.trim() || "herdr",
     agentKind: kind,
     agentArgs: argumentsFrom(env["AGENT_ARGS"]),

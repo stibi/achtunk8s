@@ -6,7 +6,7 @@ import { handoverId } from "./handover-schemas.ts";
 
 // Postgres text can't hold a NUL, and its JSON no broken surrogate pair: refused here, at
 // the boundary, as invalid input. Handlers pass on what agents and commands printed.
-const text = z.string().refine((value) => !value.includes("\0") && value.isWellFormed(), {
+export const text = z.string().refine((value) => !value.includes("\0") && value.isWellFormed(), {
   message: "must not contain NUL or broken characters",
 });
 
@@ -19,6 +19,11 @@ const actionFields = {
     .min(60)
     .max(3600)
     .describe("How long one handover may run before it times out"),
+  acceptsNote: z
+    .boolean()
+    .describe(
+      "Whether a person may add a note when handing an alert over: their own context or wishes, in the claim's note",
+    ),
 };
 
 const appliesTo = z
@@ -41,6 +46,7 @@ export const registrationRequest = z.object({
         ...actionFields,
         description: actionFields.description.default(""),
         timeoutSeconds: actionFields.timeoutSeconds.default(900),
+        acceptsNote: actionFields.acceptsNote.default(false),
         appliesTo: appliesTo.default({}),
       }),
     )
@@ -136,4 +142,11 @@ export const claimFields = {
     .describe("Call progress at least this often, or the handover fails as handler lost"),
   deadlineAt: timestamp.describe("When the handover times out"),
   requestedAt: timestamp,
+  note: z
+    .string()
+    .nullable()
+    .describe(
+      "What the person who asked wrote for the handler, at most 4000 characters; null when nothing. " +
+        "Only for an action registered with acceptsNote",
+    ),
 };

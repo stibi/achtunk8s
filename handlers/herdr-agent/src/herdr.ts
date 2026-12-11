@@ -36,12 +36,14 @@ function errorFrom(stderr: string, fallback: string): HerdrError {
   return new HerdrError("failed", stderr.trim() || fallback);
 }
 
-export function herdrCommand(binary: string): RunHerdr {
+/** herdr as a command, talking to `session` when one is named, else to the one herdr picks. */
+export function herdrCommand(binary: string, session?: string): RunHerdr {
+  const target = session === undefined ? [] : ["--session", session];
   return (args, timeoutMs = answerWithinMs) =>
     new Promise((resolve, reject) => {
       // A herdr that hangs would otherwise hold the investigation, and its slot, for good.
       const options = { maxBuffer: 4 * 1024 * 1024, timeout: timeoutMs };
-      execFile(binary, [...args], options, (error, stdout, stderr) => {
+      execFile(binary, [...target, ...args], options, (error, stdout, stderr) => {
         if (error === null) {
           resolve(stdout);
         } else {

@@ -78,11 +78,12 @@ export function handOver(
   occurrenceId: number,
   handler = "herdr-agent",
   action = "investigate",
+  note?: string,
 ) {
   return app.inject({
     method: "POST",
     url: `/api/occurrences/${occurrenceId}/handovers`,
-    body: { handler, action },
+    body: { handler, action, ...(note === undefined ? {} : { note }) },
   });
 }
 

@@ -21,7 +21,7 @@ private func at(_ time: String) -> Date {
 private let investigate = ActionOffer(
     handler: "herdr-agent", handlerName: "herdr agent", action: "investigate",
     title: "Investigate with Agent", description: "Starts an agent, read-only.",
-    isAvailable: true, lastSeenAt: at("10:00:10"))
+    isAvailable: true, lastSeenAt: at("10:00:10"), acceptsNote: true)
 
 @Test func mapsTheActionsOfferedAndEachHandoverWithTheFactsItsStateHas() async throws {
     let dashboard = try #require(URL(string: "https://grafana.example.com/d/memory"))
@@ -31,6 +31,12 @@ private let investigate = ActionOffer(
 
     #expect(detail.actions.first == investigate)
     #expect(detail.actions.map(\.isAvailable) == [true, false])
+    // The second is as a server from before notes sends it: without the field.
+    #expect(detail.actions.map(\.acceptsNote) == [true, false])
+    #expect(
+        detail.handovers.map(\.note).prefix(2) == [
+            "The api was deployed an hour ago. Start with its rollout.", nil,
+        ])
     #expect(
         detail.handovers.map(\.state) == [
             .running(claimedAt: at("10:00:02"), deadlineAt: at("10:20:02")),
@@ -78,6 +84,19 @@ private let investigate = ActionOffer(
     #expect(handover.state == .requested)
     #expect(await log.bodies.first?.contains("herdr-agent") == true)
     #expect(await log.bodies.first?.contains("investigate") == true)
+    // Without a note the field is left out: the server takes a note or none, never null.
+    #expect(await log.bodies.first?.contains("\"note\"") == false)
+}
+
+@Test func handingOverWithANoteSendsIt() async throws {
+    let log = RequestLog()
+    _ = try await server(
+        ["/api/occurrences/9/handovers": .init(status: 201, fixture: "handover-requested")],
+        log: log
+    ).handOver(occurrenceID: 9, to: investigate, note: "Start with the rollout.")
+
+    #expect(await log.bodies.first?.contains("\"note\"") == true)
+    #expect(await log.bodies.first?.contains("Start with the rollout.") == true)
 }
 
 @Test func theOneAlreadyRunningIsReturnedAsItIs() async throws {

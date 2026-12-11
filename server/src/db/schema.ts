@@ -334,6 +334,8 @@ export const handovers = pgTable(
     // signed in.
     requestedBy: integer().references(() => actors.id),
     cancelledBy: integer().references(() => actors.id),
+    // What the person who asked wrote for the handler.
+    note: text(),
     claimedAt: timestamptz(),
     leaseExpiresAt: timestamptz(),
     deadlineAt: timestamptz(),

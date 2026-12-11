@@ -17,11 +17,12 @@ func displayable(_ text: String) -> String {
 }
 
 extension Components.Schemas.ActionOffer {
+    /// A server from before notes says nothing about them: its actions take none.
     var domain: ActionOffer {
         ActionOffer(
             handler: handler, handlerName: displayable(handlerName), action: action,
             title: displayable(title), description: displayable(description),
-            isAvailable: available, lastSeenAt: lastSeenAt)
+            isAvailable: available, lastSeenAt: lastSeenAt, acceptsNote: acceptsNote ?? false)
     }
 }
 
@@ -33,7 +34,8 @@ extension Components.Schemas.Handover {
             action: action, title: displayable(title),
             requestedAt: requestedAt, state: try domainState(),
             progress: progress.map { .init(reportedAt: $0.at, message: displayable($0.message)) },
-            requestedBy: requestedBy?.value1.domain, cancelledBy: cancelledBy?.value1.domain)
+            requestedBy: requestedBy?.value1.domain, cancelledBy: cancelledBy?.value1.domain,
+            note: note.map(displayable))
     }
 
     private func domainState() throws -> Handover.State {

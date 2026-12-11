@@ -42,6 +42,8 @@ jobs:
       - run: pnpm --dir sdk/typescript run check
       # The handlers are written against the SDK, so they are checked with it.
       - run: pnpm --recursive --filter './handlers/*' run check
+      # The archive the release workflow publishes: packed, installed and started.
+      - run: handlers/herdr-agent/scripts/try-package.sh "$(handlers/herdr-agent/scripts/package.sh)"
 
   handler-images:
     name: Handler images

@@ -75,12 +75,15 @@ inbox ([below](#teams-notifications)).
 - **Hand an alert over to a plugin:** a program of yours, a *handler*, can offer actions
   on alerts, e.g. "Investigate with Agent". The button hands the alert over; the alert
   then shows the handler's progress and, when it is done, what it found, for everyone.
+  When you have something to add, the menu next to the button hands it over with a note
+  of your own for the handler.
   Handlers are written against a small HTTP protocol
   ([`docs/handover-protocol.md`](docs/handover-protocol.md)), with an SDK for TypeScript
   ([`sdk/typescript`](sdk/typescript/README.md)). Two handlers are in this repository:
   [`handlers/llm-analysis`](handlers/llm-analysis/README.md) asks a language model, hosted
   or local, what an alert means, and [`handlers/herdr-agent`](handlers/herdr-agent/README.md)
-  has a coding agent investigate it. Neither has run against real alerts yet.
+  has a coding agent investigate it, and is released as an archive that installs as a
+  systemd service. Neither has run against real alerts yet.
 - **Keeps itself up to date:** the app checks for a new build once a day and installs
   it when you say so.
 - **Keyboard shortcuts** for search, refresh, Mark All as Read, Copy for Agent, Remind

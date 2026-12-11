@@ -137,6 +137,7 @@ async function toRecords(db: Database | Transaction, rows: readonly Row[]) {
         title: row.actionTitle,
         requestedAt: row.requestedAt,
         requestedBy: people(row.requestedBy),
+        note: row.note,
         progress: lines
           .filter((line) => line.handoverId === row.id)
           .map((line) => ({ at: line.recordedAt, message: line.message })),
@@ -217,6 +218,7 @@ export async function insertHandover(
     | "actionTitle"
     | "timeoutSeconds"
     | "requestedBy"
+    | "note"
   >,
   now: Date,
 ): Promise<number> {

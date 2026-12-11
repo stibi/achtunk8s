@@ -11,6 +11,9 @@ public struct ActionOffer: Sendable, Hashable, Identifiable {
     public let action: String
     public let title: String
     public let description: String
+    /// Whether a handover of it may carry a note from the person asking; the server refuses
+    /// one for an action that takes none.
+    public let acceptsNote: Bool
     /// Whether the handler is connected; the server refuses a handover for one that isn't.
     public let isAvailable: Bool
     public let lastSeenAt: Date
@@ -19,13 +22,14 @@ public struct ActionOffer: Sendable, Hashable, Identifiable {
 
     public init(
         handler: String, handlerName: String, action: String, title: String,
-        description: String, isAvailable: Bool, lastSeenAt: Date
+        description: String, isAvailable: Bool, lastSeenAt: Date, acceptsNote: Bool = false
     ) {
         self.handler = handler
         self.handlerName = handlerName
         self.action = action
         self.title = title
         self.description = description
+        self.acceptsNote = acceptsNote
         self.isAvailable = isAvailable
         self.lastSeenAt = lastSeenAt
     }
@@ -33,6 +37,9 @@ public struct ActionOffer: Sendable, Hashable, Identifiable {
 
 /// One occurrence handed over to one action of one handler, with what came of it.
 public struct Handover: Sendable, Hashable, Identifiable {
+    /// How long a note may be, in UTF-16 units as the server counts; it refuses a longer one.
+    public static let maxNoteLength = 4000
+
     /// A link a result points to; only http and https ones exist.
     public struct Link: Sendable, Hashable {
         public let title: String
@@ -98,6 +105,8 @@ public struct Handover: Sendable, Hashable, Identifiable {
     /// was signed in.
     public let requestedBy: Person?
     public let cancelledBy: Person?
+    /// What the person who asked wrote for the handler; nil when nothing.
+    public let note: String?
     public let state: State
     /// What the handler reported while working, oldest first.
     public let progress: [Progress]
@@ -105,7 +114,8 @@ public struct Handover: Sendable, Hashable, Identifiable {
     public init(
         id: Int, occurrenceID: Int, handler: String, handlerName: String,
         handlerVersion: String, action: String, title: String, requestedAt: Date, state: State,
-        progress: [Progress] = [], requestedBy: Person? = nil, cancelledBy: Person? = nil
+        progress: [Progress] = [], requestedBy: Person? = nil, cancelledBy: Person? = nil,
+        note: String? = nil
     ) {
         self.id = id
         self.occurrenceID = occurrenceID
@@ -117,6 +127,7 @@ public struct Handover: Sendable, Hashable, Identifiable {
         self.requestedAt = requestedAt
         self.requestedBy = requestedBy
         self.cancelledBy = cancelledBy
+        self.note = note
         self.state = state
         self.progress = progress
     }
@@ -167,6 +178,26 @@ public struct Handover: Sendable, Hashable, Identifiable {
         case .expired: "\(handlerName) didn't take it"
         }
     }
+}
+
+/// A note a person writes for a handover, before it is sent.
+public enum HandoverNote {
+    /// The note as the server takes it: trimmed, with something in it, and not too long.
+    /// Nil when it can't be sent.
+    public static func sendable(_ text: String) -> String? {
+        let note = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return note.isEmpty || length(of: note) > Handover.maxNoteLength ? nil : note
+    }
+
+    /// Why a note with something in it can't be sent; nil when it can, or is empty still.
+    public static func problem(with text: String) -> String? {
+        let length = length(of: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard length > Handover.maxNoteLength else { return nil }
+        return "\(length - Handover.maxNoteLength) characters too long"
+    }
+
+    /// As the server counts: in UTF-16 units, so an emoji is two or more.
+    private static func length(of note: String) -> Int { note.utf16.count }
 }
 
 extension OccurrenceDetail {

@@ -195,6 +195,7 @@ function registerClaimRoute(
         leaseSeconds: leaseMs / 1000,
         deadlineAt: handover.deadlineAt.toISOString(),
         requestedAt: handover.requestedAt.toISOString(),
+        note: handover.note,
         ...toOccurrenceDetailFields(detail),
       };
     },

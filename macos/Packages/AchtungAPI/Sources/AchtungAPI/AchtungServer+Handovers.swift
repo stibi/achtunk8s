@@ -8,14 +8,15 @@ extension AchtungServer {
     /// one, or the one already requested or running. `.rejected` with the server's reason
     /// when the action isn't offered (any more), its handler isn't connected, or too many
     /// handovers are active; `.notFound` when the occurrence is gone or the server is older
-    /// than handovers.
-    public func handOver(occurrenceID id: Int, to offer: ActionOffer) async throws(ServerError)
-        -> Handover
+    /// than handovers. `note` is the person's own context for the handler, for an action
+    /// that takes one; it is dropped when a handover of the action is active already.
+    public func handOver(occurrenceID id: Int, to offer: ActionOffer, note: String? = nil)
+        async throws(ServerError) -> Handover
     {
         try await call {
             let output = try await client.createHandover(
                 path: .init(id: id),
-                body: .json(.init(handler: offer.handler, action: offer.action)))
+                body: .json(.init(handler: offer.handler, action: offer.action, note: note)))
             switch output {
             case .ok(let response):
                 return try response.body.json.domain()

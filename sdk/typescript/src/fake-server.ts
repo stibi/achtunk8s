@@ -119,8 +119,8 @@ function routesFor(
     [
       "POST",
       /^\/api\/occurrences\/(\d+)\/handovers$/,
-      (m, body: { handler?: string; action?: string }) =>
-        handovers.create(id(m), body.handler ?? "", body.action ?? ""),
+      (m, body: { handler?: string; action?: string; note?: string }) =>
+        handovers.create(id(m), body.handler ?? "", body.action ?? "", body.note),
     ],
     ["GET", /^\/api\/handovers\/(\d+)$/, (m) => handovers.get(id(m))],
     ["POST", /^\/api\/handovers\/(\d+)\/cancel$/, (m) => handovers.cancel(id(m))],

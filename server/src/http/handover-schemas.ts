@@ -44,6 +44,10 @@ export const handoverBody = z
     requestedBy: actorBody
       .nullable()
       .describe("Who asked for it; null when nobody was signed in (ADR 0028)"),
+    note: z
+      .string()
+      .nullable()
+      .describe("What the person who asked wrote for the handler; null when nothing"),
     cancelledBy: actorBody
       .nullable()
       .describe("Cancelled: who cancelled it; null when nobody was signed in, and otherwise"),
@@ -74,6 +78,13 @@ export const actionOfferBody = z
     action: z.string().describe("The action's id, unique within its handler"),
     title: z.string().describe("What the button says"),
     description: z.string().describe("The button's help text"),
+    acceptsNote: z
+      .boolean()
+      .optional()
+      .describe(
+        "Whether a handover of it may carry a note; one for an action that takes none is refused. " +
+          "Always sent; optional so that a client also reads a server from before notes",
+      ),
     available: z
       .boolean()
       .describe("Whether the handler is connected; a handover for one that isn't is refused"),
@@ -89,6 +100,7 @@ export function toHandoverBody(handover: Handover): z.infer<typeof handoverBody>
     ...{ id, occurrenceId, handler, handlerName, handlerVersion, action, title, state },
     requestedAt: handover.requestedAt.toISOString(),
     requestedBy: handover.requestedBy,
+    note: handover.note,
     cancelledBy: handover.state === "cancelled" ? handover.cancelledBy : null,
     claimedAt: "claimedAt" in handover ? iso(handover.claimedAt) : null,
     deadlineAt: handover.state === "running" ? iso(handover.deadlineAt) : null,

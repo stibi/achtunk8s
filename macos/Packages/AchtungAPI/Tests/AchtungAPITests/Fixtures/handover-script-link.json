@@ -9,6 +9,7 @@
   "state": "succeeded",
   "requestedAt": "2026-11-15T09:00:00.000Z",
   "requestedBy": null,
+  "note": null,
   "cancelledBy": null,
   "claimedAt": "2026-11-15T09:00:03.000Z",
   "deadlineAt": null,

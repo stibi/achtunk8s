@@ -11,6 +11,7 @@ const handover = (annotations: Record<string, string>) => ({
   leaseSeconds: 120,
   deadlineAt: "2026-11-15T10:10:00Z",
   requestedAt: "2026-11-15T10:00:00Z",
+  note: null,
   occurrence: { ...sampleOccurrences[0]!, annotations, summary: null },
   events: [],
   otherOccurrences: [],
