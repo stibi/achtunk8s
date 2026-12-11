@@ -67,6 +67,12 @@ first frame of `<name>.gif`, as its poster), otherwise `docs/media/<name>.png`, 
 a placeholder. The build prints a line for each placeholder. The names follow
 `docs/media/SHOTLIST.md`; to add a shot, drop the file there and rebuild.
 
+A still can have a dark twin, `<name>-dark.png`, which a page in dark mode shows instead
+(through `<picture>` and `prefers-color-scheme`, the same signal the page's colours
+follow, so the browser loads only one). A clip is light, so a dark page hides it and shows
+its dark still in its place; the hidden clip's poster is still downloaded. A shot without
+a twin shows the light file in both.
+
 | Feature | File |
 |---|---|
 | Hero | `achtung-demo.mp4` (exists) |
@@ -74,9 +80,12 @@ a placeholder. The build prints a line for each placeholder. The names follow
 | Live and unread | `live.png` |
 | One alert, with its history | `resent.png` |
 | Remind me later | `remind-me.png` |
+| Who did it | `who-did-it.png` |
 | Readable alerts, Copy for Agent | `alert-detail.png` |
+| Pod graphs | `pod-graphs.png` |
 | Search | `search.png` (or the clip `search.mp4`) |
 | Keyboard shortcuts | `shortcuts.png` |
+| Command palette | `command-palette.png` |
 | Silence | `silence.png` (or `silence.mp4`) |
 | Notifications | `notification.png` (or `notification.mp4`) |
 | Menu bar | `menu-bar.png` |

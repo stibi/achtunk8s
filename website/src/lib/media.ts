@@ -1,6 +1,7 @@
 // Screenshots and clips of the app, from the repository's docs/media/ (the names are in
 // docs/media/SHOTLIST.md). A shot that isn't captured yet shows as a placeholder, and the
-// build lists it, so adding the file and rebuilding is all it takes.
+// build lists it, so adding the file and rebuilding is all it takes. A still's twin in dark
+// appearance is `<name>-dark.png` beside it; without one, a dark page shows the light shot.
 import type { ImageMetadata } from "astro";
 
 const directory = "../../../docs/media";
@@ -21,8 +22,10 @@ export type Poster =
   | { readonly kind: "frame"; readonly src: string; readonly gif: Buffer };
 
 export type Shot =
-  | { readonly kind: "clip"; readonly src: string; readonly poster: Poster | undefined }
-  | { readonly kind: "still"; readonly image: ImageMetadata }
+  /** `dark`: the still `<name>-dark.png`, which a dark page shows instead of the (light) clip. */
+  | { readonly kind: "clip"; readonly src: string; readonly poster: Poster | undefined; readonly dark?: ImageMetadata }
+  /** `dark`: the twin `<name>-dark.png`, which a dark page shows instead. */
+  | { readonly kind: "still"; readonly image: ImageMetadata; readonly dark?: ImageMetadata }
   | { readonly kind: "missing" };
 
 const reported = new Set<string>();
@@ -35,16 +38,17 @@ function gifOf(name: string): Buffer | undefined {
 /** The clip `<name>.mp4`, or else the still `<name>.png`, or neither yet. */
 export function shot(name: string): Shot {
   const still = stills[`${directory}/${name}.png`];
+  const dark = stills[`${directory}/${name}-dark.png`];
   const clip = clips[`${directory}/${name}.mp4`];
   if (clip !== undefined) {
     const gif = still === undefined ? gifOf(name) : undefined;
     const poster: Poster | undefined = still
       ? { kind: "still", image: still }
       : gif && { kind: "frame", src: `/posters/${name}.webp`, gif };
-    return { kind: "clip", src: clip, poster };
+    return { kind: "clip", src: clip, poster, ...(dark && { dark }) };
   }
   if (still !== undefined) {
-    return { kind: "still", image: still };
+    return { kind: "still", image: still, ...(dark && { dark }) };
   }
   if (!reported.has(name)) {
     reported.add(name);

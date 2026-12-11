@@ -404,9 +404,28 @@ pre {
   background: #28c840;
 }
 
+.shot-frame picture {
+  display: block;
+}
+
 .shot-frame video,
 .shot-frame img {
   width: 100%;
+}
+
+/* A clip with a dark still: the clip is light, so a dark page shows the still instead. */
+.shot-frame .shot-dark {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .shot-frame .shot-dark {
+    display: block;
+  }
+
+  .shot-frame .shot-light {
+    display: none;
+  }
 }
 
 .shot-placeholder {
