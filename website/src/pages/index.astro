@@ -78,6 +78,17 @@ const features = [
     ],
   },
   {
+    id: "disk",
+    title: "How full the disk is, and when it will be",
+    shot: "disk-space",
+    alt: "An alert about a node's filesystem with a graph of its used space over the last day, climbing steadily toward the disk's size, with the share used, what is free and an estimate of when it is full under the title.",
+    body: [
+      "An alert about a node's filesystem or a Kubernetes PVC shows its used space against its size over the last day, with the share used and what is free, in the card and under the pointer.",
+      "When the disk has filled steadily for the last 6 hours, the card estimates when it is full at that rate. After a cleanup, in a sawtooth of log rotations, or beyond a week, it says nothing rather than guess.",
+      "Which disk comes from the alert's labels, not its name, so your own rules get the graph too; alerts about inodes get none, as bytes would mislead.",
+    ],
+  },
+  {
     id: "search",
     title: "Search every alert",
     shot: "search",

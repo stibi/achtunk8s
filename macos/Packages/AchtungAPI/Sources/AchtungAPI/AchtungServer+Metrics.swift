@@ -34,6 +34,8 @@ extension MetricPanel {
         switch self {
         case .podCPU: .podCpu
         case .podMemory: .podMemory
+        case .filesystemSpace: .filesystemSpace
+        case .pvcSpace: .pvcSpace
         }
     }
 }
@@ -54,7 +56,8 @@ extension Components.Schemas.MetricGraph {
                     name: series.name, role: series.role.domain,
                     points: series.points.map { MetricGraph.Point(time: $0.at, value: $0.value) })
             },
-            truncated: truncated)
+            truncated: truncated,
+            fullAt: fullAt)
     }
 }
 
@@ -73,6 +76,7 @@ extension Components.Schemas.MetricGraph.SeriesPayloadPayload.RolePayload {
         case .usage: .usage
         case .request: .request
         case .limit: .limit
+        case .capacity: .capacity
         case .oomKill: .oomKill
         }
     }

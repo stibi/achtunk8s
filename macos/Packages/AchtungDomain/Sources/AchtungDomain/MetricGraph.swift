@@ -7,6 +7,10 @@ public enum MetricPanel: String, Sendable, Hashable, CaseIterable {
     case podCPU = "pod-cpu"
     /// The memory of each container of the alert's pod, with requests, limits and OOM kills.
     case podMemory = "pod-memory"
+    /// The used space and size of the node's filesystem the alert names.
+    case filesystemSpace = "filesystem-space"
+    /// The used space and capacity of the PersistentVolumeClaim the alert names.
+    case pvcSpace = "pvc-space"
 }
 
 /// What the server answered for a panel: series over a window, oldest point first.
@@ -15,10 +19,10 @@ public struct MetricGraph: Sendable, Hashable {
         case cores, bytes
     }
 
-    /// What a series is: what was used, the request or limit to read it against, or the
-    /// steps in which the container was restarted after an OOM kill.
+    /// What a series is: what was used, the request or limit to read it against, a disk's
+    /// size, or the steps in which the container was restarted after an OOM kill.
     public enum Role: Sendable, Hashable {
-        case usage, request, limit, oomKill
+        case usage, request, limit, capacity, oomKill
     }
 
     /// A container killed for using more memory than its limit, where its samples stopped.
@@ -65,10 +69,12 @@ public struct MetricGraph: Sendable, Hashable {
     public let series: [Series]
     /// True when the server left series out (it sends the 10 busiest).
     public let truncated: Bool
+    /// The server's estimate of when a disk is full at its steady rate; nil when it has none.
+    public let fullAt: Date?
 
     public init(
         panel: MetricPanel, unit: Unit, start: Date, end: Date, step: TimeInterval,
-        series: [Series], truncated: Bool
+        series: [Series], truncated: Bool, fullAt: Date? = nil
     ) {
         self.panel = panel
         self.unit = unit
@@ -77,6 +83,7 @@ public struct MetricGraph: Sendable, Hashable {
         self.step = step
         self.series = series
         self.truncated = truncated
+        self.fullAt = fullAt
     }
 
     /// The usage series, in the server's order, which gives each its colour.
@@ -89,9 +96,9 @@ public struct MetricGraph: Sendable, Hashable {
         usage.allSatisfy(\.points.isEmpty)
     }
 
-    /// The request and limit drawn as reference lines: those of the alert's own container
-    /// (its `container` label) or of the only container. With several and none named, none:
-    /// one line per container's request and limit would be clutter.
+    /// The request, limit and size drawn as reference lines: those of the alert's own
+    /// container (its `container` label) or of the only container or disk. With several and
+    /// none named, none: one line per container's request and limit would be clutter.
     public func references(alertContainer: String?) -> [Series] {
         let names = usage.map(\.name)
         let focus =
@@ -99,8 +106,27 @@ public struct MetricGraph: Sendable, Hashable {
             ?? (names.count == 1 ? names.first : nil)
         guard let focus else { return [] }
         return series.filter {
-            $0.name == focus && ($0.role == .request || $0.role == .limit) && !$0.points.isEmpty
+            $0.name == focus && [.request, .limit, .capacity].contains($0.role)
+                && !$0.points.isEmpty
         }
+    }
+
+    /// The disk's size, for a disk's graph; nil for the others.
+    public var capacity: Series? {
+        series.first { $0.role == .capacity && !$0.points.isEmpty }
+    }
+
+    /// The disk's size at the point nearest `date`, within half a step.
+    public func capacity(at date: Date) -> Double? {
+        capacity.flatMap { nearest(in: $0, to: date) }
+    }
+
+    /// A disk's used space and size at their last points: what its summary says.
+    public var lastDiskUse: DiskUse? {
+        guard let used = usage.first?.points.last?.value,
+            let size = capacity?.points.last?.value
+        else { return nil }
+        return DiskUse(used: used, size: size)
     }
 
     /// The OOM kills of the containers shown. The server sees a kill when the container
@@ -167,7 +193,11 @@ public struct MetricGraph: Sendable, Hashable {
         let limit =
             references.filter { $0.role == .limit }.flatMap(\.points).map(\.value)
             .max() ?? 0
-        let shown = max(peak, request)
+        // A disk's size always counts: its graph is the used space against it.
+        let size =
+            references.filter { $0.role == .capacity }.flatMap(\.points).map(\.value)
+            .max() ?? 0
+        let shown = max(peak, request, size)
         let top = limit <= max(shown, 0.001) * 2 ? max(shown, limit) : shown
         return top > 0 ? top * 1.15 : 0.1
     }
@@ -176,21 +206,59 @@ public struct MetricGraph: Sendable, Hashable {
     /// hover shows. Series without a point there are left out.
     public func values(at date: Date) -> [(name: String, value: Double)] {
         usage.compactMap { series in
-            guard
-                let nearest = series.points.min(by: {
-                    abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date))
-                }), abs(nearest.time.timeIntervalSince(date)) <= step / 2
-            else { return nil }
-            return (series.name, nearest.value)
+            nearest(in: series, to: date).map { (series.name, $0) }
+        }
+    }
+
+    private func nearest(in series: Series, to date: Date) -> Double? {
+        guard
+            let nearest = series.points.min(by: {
+                abs($0.time.timeIntervalSince(date)) < abs($1.time.timeIntervalSince(date))
+            }), abs(nearest.time.timeIntervalSince(date)) <= step / 2
+        else { return nil }
+        return nearest.value
+    }
+
+    /// The window as the subtitle says it while the alert fires: "last 3 hours", "last day".
+    public var lastSpan: String {
+        let hours = Int((end.timeIntervalSince(start) / 3600).rounded())
+        switch hours {
+        case 24: return "last day"
+        case let hours where hours > 24 && hours % 24 == 0: return "last \(hours / 24) days"
+        case 1: return "last hour"
+        default: return "last \(hours) hours"
         }
     }
 
     /// The time axis' tick spacing for the window, in minutes: half-hours for 3 hours, wider
-    /// for longer windows, so there are 4 to 8 labels.
+    /// for longer windows, up to days for a disk's week, so there are 4 to 8 labels.
     public var timeTickMinutes: Int {
         let hours = end.timeIntervalSince(start) / 3600
-        return [30, 60, 120, 180, 240, 360].first { hours * 60 / Double($0) <= 8 } ?? 360
+        return [30, 60, 120, 180, 240, 360, 720, 1440].first { hours * 60 / Double($0) <= 8 }
+            ?? 1440
     }
+
+    /// True when the window is longer than a day, so a time alone doesn't say which day.
+    public var spansDays: Bool {
+        end.timeIntervalSince(start) > 24 * 3600
+    }
+}
+
+/// A disk's used space against its size, at one time.
+public struct DiskUse: Sendable, Hashable {
+    public let used: Double
+    public let size: Double
+
+    public init(used: Double, size: Double) {
+        self.used = used
+        self.size = size
+    }
+
+    /// What is left: what the alert measures.
+    public var free: Double { max(0, size - used) }
+
+    /// The share used, 0 to 1; 0 for a disk without a size.
+    public var fraction: Double { size > 0 ? min(1, used / size) : 0 }
 }
 
 extension MetricGraph {

@@ -36,7 +36,10 @@ alerts about a workload's pod have a CPU and a memory graph (pod-cpu, pod-memory
 but believable: a climb to the CPU limit before a latency or error alert, with memory
 steady; a crash-looping pod whose memory climbs to its limit until it's OOM-killed, whose
 samples break off at each restart and end when it's replaced; a busy worker with a sidecar
-(two containers, so no request and limit lines: the alert names neither).
+(two containers, so no request and limit lines: the alert names neither). Two disk alerts
+have a graph of the disk's space over the last day: a node's filesystem filling steadily
+(filesystem-space, with when it is full at this rate) and a PVC with a sawtooth of
+compactions (pvc-space, without an estimate: it doesn't fill steadily).
 Sign-in (ADR 0028) is required, as on a real server, unless DEMO_SIGN_IN=optional. Any
 invite code of the right shape signs in (the name typed becomes the demo person's), and
 any well-formed token is accepted, as one of the demo person's devices; demo.sh stores
@@ -202,6 +205,28 @@ RESIZER_MEMORY = alert(
     "e3", "eu-prod", "platform", "warning", "ContainerMemoryNearLimit",
     "image-resizer uses 94% of its memory limit.", "image-resizer")
 
+# Disk alerts carry the labels of the series they are about (ADR 0026), not a workload's.
+NODE_DISK = alert(
+    "e4", "eu-prod", "platform", "warning", "NodeFilesystemSpaceFillingUp",
+    "Filesystem on /dev/nvme1n1 at worker-07:9100 has 14% available space left and is filling "
+    "up.", "node-exporter", "monitoring")
+NODE_DISK["labels"] = {
+    "alertname": "NodeFilesystemSpaceFillingUp", "severity": "warning", "cluster": "eu-prod-1",
+    "container": "node-exporter", "device": "/dev/nvme1n1", "fstype": "ext4",
+    "instance": "worker-07:9100", "job": "node-exporter", "mountpoint": "/var/lib/containerd",
+    "namespace": "monitoring", "pod": "node-exporter-5mx8q", "prometheus": "monitoring/k8s",
+}
+CLAIM_DISK = alert(
+    "e5", "us-prod", "platform", "critical", "KubePersistentVolumeFillingUp",
+    "The PersistentVolume claimed by data-loki-ingester-0 in Namespace logging is only 2.8% "
+    "free.", "kubelet", "logging")
+CLAIM_DISK["labels"] = {
+    "alertname": "KubePersistentVolumeFillingUp", "severity": "critical", "cluster": "us-prod-1",
+    "instance": "10.0.3.17:10250", "job": "kubelet", "metrics_path": "/metrics",
+    "namespace": "logging", "node": "worker-12", "persistentvolumeclaim": "data-loki-ingester-0",
+    "prometheus": "monitoring/k8s",
+}
+
 # Each occurrence: its alert and the events that change its state, in minutes relative to
 # the start. Events ahead of the start happen while the demo runs; an occurrence appears
 # with its first event. Resends aren't listed: like the server (ADR 0009), `events` adds
@@ -243,6 +268,8 @@ SCENARIO = [
     (INGRESS_VOLUME, [("fired", -20)]),
     (SEARCH_MEMORY, [("fired", -140), ("resolved", -120)]),
     (RESIZER_MEMORY, [("fired", -75)]),
+    (NODE_DISK, [("fired", -50)]),
+    (CLAIM_DISK, [("fired", -25)]),
 ]
 # A channel with nothing in it yet, as a new receiver URL would create.
 EMPTY_CHANNELS = [("us-prod", "search")]
@@ -451,7 +478,7 @@ def detail(occurrence_id, now):
         "occurrence": described,
         "events": history,
         "otherOccurrences": others[:20],
-        "metricPanels": ["pod-cpu", "pod-memory"] if cpu_shape(described) else [],
+        "metricPanels": metric_panels(described),
         "actions": [action_offer(plugin, now) for plugin in PLUGINS],
         "handovers": [
             handover_view(handover, now) for handover in reversed(HANDOVERS)
@@ -866,11 +893,11 @@ def get(path, query, now):
     if match := re.fullmatch(r"/api/occurrences/(\d+)/metrics/([^/]+)", path):
         panel = match.group(2)
         if panel not in GRAPHS:
-            return 400, {"error": "params/panel must be one of pod-cpu, pod-memory"}
+            return 400, {"error": "params/panel must be one of " + ", ".join(GRAPHS)}
         found = detail(int(match.group(1)), now)
         if found is None:
             return 404, {"error": "Occurrence not found"}
-        if not found["metricPanels"]:
+        if panel not in found["metricPanels"]:
             return 404, {"error": "The occurrence has no such graph"}
         return 200, GRAPHS[panel](found["occurrence"], now)
     if match := re.fullmatch(r"/api/handovers/(\d+)", path):
@@ -897,18 +924,33 @@ def cpu_shape(described):
     return CPU_SHAPES.get(key, "climb" if key.startswith("d") else None)
 
 
-def metric_window(described, now):
+# The disk alerts' panels, by their keys.
+DISK_PANELS = {"e4": "filesystem-space", "e5": "pvc-space"}
+
+
+def metric_panels(described):
+    """The panels the server would list: a pod's two, a disk's one, none without a backend."""
+    if described["instance"] not in METRICS_INSTANCES:
+        return []
+    if described["sourceKey"] in DISK_PANELS:
+        return [DISK_PANELS[described["sourceKey"]]]
+    return ["pod-cpu", "pod-memory"] if cpu_shape(described) else []
+
+
+def metric_window(described, now, scale=1):
     """The server's window (domain/metrics.ts): the last 3 hours while firing, else from
-    2.5 hours before the start to 30 minutes after the end, 3 hours to a day, at 1 minute."""
+    2.5 hours before the start to 30 minutes after the end, 3 hours to a day, at 1 minute.
+    A disk's (scale 8) is 8 times as long, at most a week."""
+    hours = lambda count: datetime.timedelta(hours=count * scale)  # noqa: E731
     if described["status"] == "firing":
         end = now
-        start = end - datetime.timedelta(hours=3)
+        start = end - hours(3)
     else:
         starts = parse_iso(described["startsAt"])
         ends = parse_iso(described["endsAt"])
-        end = min(now, ends + datetime.timedelta(minutes=30))
-        start = min(starts - datetime.timedelta(minutes=150), end - datetime.timedelta(hours=3))
-        end = min(end, start + datetime.timedelta(hours=24))
+        end = min(now, ends + hours(0.5))
+        start = min(starts - hours(2.5), end - hours(3))
+        end = min(end, start + datetime.timedelta(days=7 if scale > 1 else 1))
     span = (end - start).total_seconds()
     step = next((step for step in (60, 120, 300, 600, 900, 1800) if span / step <= 240), 3600)
     floor = lambda t: datetime.datetime.fromtimestamp(  # noqa: E731
@@ -970,7 +1012,7 @@ def cpu_graph(described, now):
         series.append({"name": "istio-proxy", "role": "usage", "points": sidecar})
     return {"panel": "pod-cpu", "unit": "cores", "from": iso(start), "to": iso(end),
             "stepSeconds": step, "series": [one for one in series if one["points"]],
-            "truncated": False}
+            "truncated": False, "fullAt": None}
 
 
 MIB = 2 ** 20
@@ -1032,10 +1074,69 @@ def memory_graph(described, now):
         series.append({"name": "istio-proxy", "role": "usage", "points": sidecar})
     return {"panel": "pod-memory", "unit": "bytes", "from": iso(start), "to": iso(end),
             "stepSeconds": step, "series": [one for one in series if one["points"]],
-            "truncated": False}
+            "truncated": False, "fullAt": None}
 
 
-GRAPHS = {"pod-cpu": cpu_graph, "pod-memory": memory_graph}
+GIB = 2 ** 30
+
+
+def disk_graph(described, now):
+    """Made-up used space against the disk's size over the last day, the same on every
+    reload: the node's filesystem fills steadily, the claim saw-tooths with compactions."""
+    panel = DISK_PANELS[described["sourceKey"]]
+    start, end, step = metric_window(described, now, scale=8)
+    size = 196.7 * GIB if panel == "filesystem-space" else 50 * GIB
+    used = []
+    time_ = start
+    while time_ <= end:
+        hours = (time_ - now).total_seconds() / 3600
+        noise = random.Random(f"disk{described['sourceKey']}{time_.timestamp()}")
+        if panel == "filesystem-space":
+            # Image pulls fill it 1% an hour, a little faster during the day's deploys.
+            share = 0.86 + hours * 0.0105 + 0.004 * math.sin(hours / 3.8)
+        else:
+            # Grows 3.6% an hour until a compaction frees 18% every 5 hours; nearly full now.
+            share = 0.79 + 0.18 * ((hours / 5 + 0.98) % 1)
+        used.append({"at": iso(time_), "value": round((share + noise.uniform(-0.001, 0.001)) * size)})
+        time_ += datetime.timedelta(seconds=step)
+    name = "/var/lib/containerd" if panel == "filesystem-space" else "data-loki-ingester-0"
+    firing = described["status"] == "firing"
+    return {"panel": panel, "unit": "bytes", "from": iso(start), "to": iso(end),
+            "stepSeconds": step, "series": [
+                {"name": name, "role": "usage", "points": used},
+                {"name": name, "role": "capacity",
+                 "points": [{"at": point["at"], "value": round(size)} for point in used]},
+            ], "truncated": False,
+            "fullAt": full_at(used, size, end, step) if firing else None}
+
+
+def full_at(used, size, end, step):
+    """The server's estimate (domain/disk.ts fullAtOf): where a line through the last 6
+    hours reaches the size, if it rises, fits closely and gets there within a week."""
+    recent = [(parse_iso(p["at"]), p["value"]) for p in used
+              if parse_iso(p["at"]) >= end - datetime.timedelta(hours=6)]
+    if len(recent) < 12 or (end - recent[-1][0]).total_seconds() > 2 * step:
+        return None
+    last = recent[-1][0]
+    xs = [(time_ - last).total_seconds() / 3600 for time_, _ in recent]
+    ys = [value for _, value in recent]
+    mean_x, mean_y = sum(xs) / len(xs), sum(ys) / len(ys)
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    sxy = sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+    syy = sum((y - mean_y) ** 2 for y in ys)
+    if sxx == 0 or syy == 0 or sxy <= 0 or sxy * sxy / (sxx * syy) < 0.9:
+        return None
+    slope = sxy / sxx
+    fitted = mean_y - slope * mean_x
+    full = last + datetime.timedelta(hours=(size - fitted) / slope)
+    if fitted >= size or full > end + datetime.timedelta(days=7):
+        return None
+    full = datetime.datetime.fromtimestamp(round(full.timestamp() / 60) * 60, datetime.timezone.utc)
+    return iso(full)
+
+
+GRAPHS = {"pod-cpu": cpu_graph, "pod-memory": memory_graph,
+          "filesystem-space": disk_graph, "pvc-space": disk_graph}
 
 FIRED_ON_DEMAND = [
     ("eu-prod", "payments", "PaymentsApiDown", "payments-api answers 503 on every request.",

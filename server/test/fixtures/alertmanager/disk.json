@@ -1,0 +1,88 @@
+{
+  "receiver": "achtung-example-prod",
+  "status": "firing",
+  "alerts": [
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "NodeFilesystemSpaceFillingUp",
+        "container": "node-exporter",
+        "device": "/dev/sdb1",
+        "endpoint": "http-metrics",
+        "fstype": "ext4",
+        "instance": "worker-1.example.internal:9100",
+        "job": "node-exporter",
+        "mountpoint": "/var/lib/data",
+        "namespace": "monitoring",
+        "pod": "node-exporter-7xk2p",
+        "service": "node-exporter",
+        "severity": "warning"
+      },
+      "annotations": {
+        "description": "Filesystem on /dev/sdb1, mounted on /var/lib/data, at worker-1.example.internal:9100 has only 14.2% available space left and is filling up.",
+        "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/node/nodefilesystemspacefillingup",
+        "summary": "Filesystem is predicted to run out of space within the next 24 hours."
+      },
+      "startsAt": "2026-10-13T08:40:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://prometheus.example.com/graph?g0.expr=node_filesystem_avail_bytes",
+      "fingerprint": "0d15c0ffee000001"
+    },
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "KubePersistentVolumeFillingUp",
+        "endpoint": "https-metrics",
+        "instance": "10.0.0.12:10250",
+        "job": "kubelet",
+        "metrics_path": "/metrics",
+        "namespace": "example-prod",
+        "node": "worker-2",
+        "persistentvolumeclaim": "data-postgres-0",
+        "service": "kubelet",
+        "severity": "critical"
+      },
+      "annotations": {
+        "description": "The PersistentVolume claimed by data-postgres-0 in Namespace example-prod is only 2.1% free.",
+        "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubepersistentvolumefillingup",
+        "summary": "PersistentVolume is filling up."
+      },
+      "startsAt": "2026-10-13T08:45:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://prometheus.example.com/graph?g0.expr=kubelet_volume_stats_available_bytes",
+      "fingerprint": "0d15c0ffee000002"
+    },
+    {
+      "status": "firing",
+      "labels": {
+        "alertname": "NodeFilesystemFilesFillingUp",
+        "container": "node-exporter",
+        "device": "/dev/sdb1",
+        "endpoint": "http-metrics",
+        "fstype": "ext4",
+        "instance": "worker-1.example.internal:9100",
+        "job": "node-exporter",
+        "mountpoint": "/var/lib/data",
+        "namespace": "monitoring",
+        "pod": "node-exporter-7xk2p",
+        "service": "node-exporter",
+        "severity": "warning"
+      },
+      "annotations": {
+        "description": "Filesystem on /dev/sdb1, mounted on /var/lib/data, at worker-1.example.internal:9100 has only 9.8% available inodes left and is filling up.",
+        "summary": "Filesystem is predicted to run out of inodes within the next 24 hours."
+      },
+      "startsAt": "2026-10-13T08:50:00Z",
+      "endsAt": "0001-01-01T00:00:00Z",
+      "generatorURL": "https://prometheus.example.com/graph?g0.expr=node_filesystem_files_free",
+      "fingerprint": "0d15c0ffee000003"
+    }
+  ],
+  "groupLabels": {},
+  "commonLabels": { "severity": "warning" },
+  "commonAnnotations": {},
+  "externalURL": "https://alertmanager.example.com",
+  "version": "4",
+  "groupKey": "{}:{}",
+  "truncatedAlerts": 0
+}

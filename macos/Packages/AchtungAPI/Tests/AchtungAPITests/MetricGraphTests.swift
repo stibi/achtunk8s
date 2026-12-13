@@ -80,3 +80,22 @@ private func server(
         try await server(502, "metric-graph-failed").metricGraph(occurrenceID: 9, panel: .podCPU)
     }
 }
+
+@Test func mapsADisksUsedSpaceItsSizeAndWhenItIsFull() async throws {
+    let log = RequestLog()
+    let graph = try await server(200, "metric-graph-disk", panel: "filesystem-space", log: log)
+        .metricGraph(occurrenceID: 9, panel: .filesystemSpace)
+
+    #expect(await log.paths == ["/api/occurrences/9/metrics/filesystem-space"])
+    #expect(graph.panel == .filesystemSpace)
+    #expect(graph.step == 600)
+    #expect(graph.series.map(\.role) == [.usage, .capacity])
+    #expect(graph.lastDiskUse == DiskUse(used: 86 * 1_073_741_824, size: 100 * 1_073_741_824))
+    #expect(graph.fullAt == graph.end.addingTimeInterval(9 * 3600 + 20 * 60))
+}
+
+@Test func aGraphFromAServerBeforeEstimatesHasNone() async throws {
+    let graph = try await server(200, "metric-graph").metricGraph(occurrenceID: 9, panel: .podCPU)
+
+    #expect(graph.fullAt == nil)
+}

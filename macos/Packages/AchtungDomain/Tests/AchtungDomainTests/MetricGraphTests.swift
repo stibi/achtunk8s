@@ -171,3 +171,53 @@ private let gibibyte = 1024 * mebibyte
     #expect(memory.oomKills.map(\.value) == [250, 250])
     #expect(memory.oomKillCount == 3)
 }
+
+private func disk(_ used: [Double?], size: Double, minutes length: Double = 1440) -> MetricGraph {
+    MetricGraph(
+        panel: .filesystemSpace, unit: .bytes, start: start, end: minutes(length), step: 600,
+        series: [
+            series("/var/lib/data", .usage, used), series("/var/lib/data", .capacity, [size]),
+        ],
+        truncated: false, fullAt: minutes(length + 540))
+}
+
+@Test func aDisksSizeIsItsReferenceAndAlwaysOnTheAxis() {
+    let graph = disk([10 * gibibyte, 12 * gibibyte], size: 100 * gibibyte)
+
+    #expect(graph.references(alertContainer: nil).map(\.role) == [.capacity])
+    let top = graph.valueAxisTop(references: graph.references(alertContainer: nil))
+    #expect(abs(top - 115 * gibibyte) < 1)
+    #expect(graph.capacity(at: minutes(0)) == 100 * gibibyte)
+    #expect(graph.capacity(at: minutes(30)) == nil)
+}
+
+@Test func aDisksSummaryIsItsShareUsedAndWhatIsFree() throws {
+    let use = try #require(disk([50 * gibibyte, 86 * gibibyte], size: 100 * gibibyte).lastDiskUse)
+
+    #expect(use.free == 14 * gibibyte)
+    #expect(use.summary == "86% used · 14 GiB free")
+    #expect(DiskUse(used: 0.999, size: 1).summary.hasPrefix("99% used"))
+    #expect(DiskUse(used: 2, size: 1).free == 0)
+    #expect(graph([series("api", .usage, [1])]).lastDiskUse == nil)
+}
+
+@Test func theEstimateReadsAsOne() {
+    let now = start
+    #expect(
+        FullEstimate.text(fullAt: minutes(560), now: now) == "Full in about 9 hours at this rate")
+    #expect(
+        FullEstimate.text(fullAt: minutes(70), now: now) == "Full in about an hour at this rate")
+    #expect(FullEstimate.text(fullAt: minutes(20), now: now) == "Full within the hour at this rate")
+    #expect(FullEstimate.text(fullAt: minutes(-5), now: now) == "Could be full by now at this rate")
+    #expect(
+        FullEstimate.text(fullAt: minutes(5 * 1440), now: now)
+            == "Full in about 5 days at this rate")
+}
+
+@Test func aDisksWindowSaysItsSpanAndTicksInDays() {
+    #expect(graph([], minutes: 180).lastSpan == "last 3 hours")
+    #expect(disk([], size: 1).lastSpan == "last day")
+    #expect(!disk([], size: 1).spansDays)
+    #expect(disk([], size: 1, minutes: 7 * 1440).timeTickMinutes == 1440)
+    #expect(disk([], size: 1, minutes: 7 * 1440).spansDays)
+}

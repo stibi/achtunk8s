@@ -3,9 +3,10 @@ import AchtungDomain
 import Charts
 import SwiftUI
 
-/// The plot of a `MetricGraphCard`: each container's usage as a line over a soft area, the
-/// references dashed, OOM kills crossed, the alert's span shaded, and a crosshair with the
-/// values on hover. The hovered time is shared with the alert's other graphs.
+/// The plot of a `MetricGraphCard`: each container's usage, or a disk's used space, as a
+/// line over a soft area, the references dashed (a disk's size plain), OOM kills crossed,
+/// the alert's span shaded, and a crosshair with the values on hover. The hovered time is
+/// shared with the alert's other graphs.
 struct MetricChart: View {
     /// The value axis' labels' width, the same in every graph, so graphs one under the
     /// other have their time axes aligned.
@@ -16,6 +17,17 @@ struct MetricChart: View {
     @Binding var hovered: Date?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Times; with the weekday for a window longer than a day, the date alone for a week.
+    private var timeFormat: Date.FormatStyle {
+        if graph.timeTickMinutes >= 1440 { return .dateTime.month(.abbreviated).day() }
+        return graph.spansDays
+            ? .dateTime.weekday(.abbreviated).hour().minute() : .dateTime.hour().minute()
+    }
+
+    private var subject: String {
+        graph.panel.subject(of: alert.labels)
+    }
 
     private var references: [MetricGraph.Series] {
         graph.references(alertContainer: alert.labels["container"])
@@ -68,7 +80,7 @@ struct MetricChart: View {
         .chartXAxis {
             AxisMarks(values: graph.timeTicks()) { _ in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                AxisValueLabel(format: .dateTime.hour().minute())
+                AxisValueLabel(format: timeFormat)
             }
         }
         .chartYAxis {
@@ -97,8 +109,10 @@ struct MetricChart: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: graph)
-        .accessibilityChartDescriptor(MetricChartDescriptor(graph: graph, axisTop: axisTop))
-        .accessibilityLabel("\(graph.panel.title) of pod \(alert.labels["pod"] ?? "")")
+        .accessibilityChartDescriptor(
+            MetricChartDescriptor(graph: graph, axisTop: axisTop, subject: subject)
+        )
+        .accessibilityLabel("\(graph.panel.title) of \(subject)")
     }
 
     @AxisMarkBuilder private func valueMark(_ value: AxisValue) -> some AxisMark {
@@ -240,8 +254,10 @@ struct MetricChart: View {
                 overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))
             ) {
                 MetricHoverReadout(
-                    date: date, values: values, kills: graph.oomKills(at: date).map(\.name),
-                    names: graph.usage.map(\.name), unit: graph.unit)
+                    date: date, withDay: graph.spansDays, values: values,
+                    kills: graph.oomKills(at: date).map(\.name),
+                    names: graph.usage.map(\.name), unit: graph.unit,
+                    capacity: graph.capacity(at: date))
             }
         ForEach(values, id: \.name) { value in
             PointMark(x: .value("Time", date), y: .value("Usage", value.value))
@@ -252,35 +268,6 @@ struct MetricChart: View {
 
     private func color(of name: String) -> Color {
         ContainerPalette.color(graph.usage.firstIndex { $0.name == name } ?? 0)
-    }
-}
-
-/// The graph for VoiceOver's audio graph and data table: one series per container.
-private struct MetricChartDescriptor: AXChartDescriptorRepresentable {
-    let graph: MetricGraph
-    let axisTop: Double
-
-    func makeChartDescriptor() -> AXChartDescriptor {
-        let time = AXNumericDataAxisDescriptor(
-            title: "Time",
-            range: graph.start.timeIntervalSince1970...graph.end.timeIntervalSince1970,
-            gridlinePositions: []
-        ) { Date(timeIntervalSince1970: $0).formatted(date: .omitted, time: .shortened) }
-        let value = AXNumericDataAxisDescriptor(
-            title: graph.panel.title, range: 0...axisTop, gridlinePositions: []
-        ) { [unit = graph.unit] in unit.value($0) }
-        let kills = graph.oomKillCount
-        return AXChartDescriptor(
-            title: "\(graph.panel.title) per container",
-            summary: kills > 0 ? "OOM-killed \(kills) times" : nil, xAxis: time, yAxis: value,
-            additionalAxes: [],
-            series: graph.usage.map { series in
-                AXDataSeriesDescriptor(
-                    name: series.name, isContinuous: true,
-                    dataPoints: series.points.map {
-                        AXDataPoint(x: $0.time.timeIntervalSince1970, y: $0.value)
-                    })
-            })
     }
 }
 

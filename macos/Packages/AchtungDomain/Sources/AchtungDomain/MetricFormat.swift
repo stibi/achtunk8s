@@ -101,3 +101,25 @@ public enum MemoryFormat {
                 .locale(Locale(identifier: "en")))
     }
 }
+
+/// How a disk's estimate reads: an estimate, said as one, rounded to what it can know.
+public enum FullEstimate {
+    public static func text(fullAt: Date, now: Date) -> String {
+        let hours = fullAt.timeIntervalSince(now) / 3600
+        switch hours {
+        case ..<0: return "Could be full by now at this rate"
+        case ..<1: return "Full within the hour at this rate"
+        case ..<1.5: return "Full in about an hour at this rate"
+        case ..<48: return "Full in about \(Int(hours.rounded())) hours at this rate"
+        default: return "Full in about \(Int((hours / 24).rounded())) days at this rate"
+        }
+    }
+}
+
+extension DiskUse {
+    /// "86% used · 14 GiB free".
+    public var summary: String {
+        let percent = Int((fraction * 100).rounded(.down))
+        return "\(percent)% used · \(MemoryFormat.value(free)) free"
+    }
+}
