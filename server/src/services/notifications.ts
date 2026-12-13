@@ -2,6 +2,8 @@ import type { Database } from "../db/client.ts";
 import {
   type DestinationRecord,
   destinationRecords,
+  type LabelValues,
+  labelValues,
   pastFirings,
 } from "../db/notification-activity.ts";
 import {
@@ -9,6 +11,7 @@ import {
   type RoutingActivity,
   routingActivity,
 } from "../domain/notification-activity.ts";
+import type { NotificationRoute } from "../domain/notification-route.ts";
 import type {
   NotificationConfigStatus,
   NotificationConfigView,
@@ -50,6 +53,7 @@ const checkWindowMs = 7 * 24 * 60 * 60_000;
 const maxFirings = 20_000;
 const latestPerRoute = 5;
 const healthWindowMs = 24 * 60 * 60_000;
+const valuesPerLabel = 20;
 
 /**
  * Reading the notification routing from the app (ADR 0031): the config as the server uses
@@ -85,14 +89,20 @@ export function notificationServicesFor(
         };
       });
     },
-    check: async (): Promise<RoutingCheck> => {
+    /** The labels of recent alerts, for writing a route in the app. */
+    labels: (): Promise<LabelValues[]> =>
+      labelValues(db, new Date(now().getTime() - checkWindowMs), valuesPerLabel),
+    /** What `routes` (the ones in use by default) would have posted over the window. */
+    check: async (
+      routes: readonly NotificationRoute[] = config.current().routes,
+    ): Promise<RoutingCheck> => {
       const until = now();
       const since = new Date(until.getTime() - checkWindowMs);
       // One more than looked at, to tell a full window from one that happens to fit.
       const firings: PastFiring[] = await pastFirings(db, since, maxFirings + 1);
       const looked = firings.slice(0, maxFirings);
       return {
-        ...routingActivity(config.current().routes, looked, latestPerRoute),
+        ...routingActivity(routes, looked, latestPerRoute),
         since,
         until,
         firings: looked.length,

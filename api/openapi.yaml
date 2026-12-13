@@ -14,6 +14,169 @@ components:
       description: "The device token POST /api/enrol issued. Missing (once sign-in is
         required), unknown or revoked: 401 on any route that needs it."
   schemas:
+    NotificationLabelConditionInput:
+      type: object
+      properties:
+        label:
+          type: string
+        operator:
+          type: string
+          enum:
+            - in
+            - notIn
+            - regex
+            - present
+            - absent
+          description: "in: the label has one of the values; notIn: it is absent or has
+            none of them; regex: it is present and the whole value matches
+            values[0] (JavaScript syntax); present / absent: it is set and not
+            empty, or not"
+        values:
+          type: array
+          items:
+            type: string
+          description: The values or the pattern; empty for present and absent
+      required:
+        - label
+        - operator
+        - values
+    NotificationRouteInput:
+      type: object
+      properties:
+        name:
+          nullable: true
+          description: What the route is for, as written in the config
+          type: string
+        enabled:
+          type: boolean
+          description: "False: kept in the config, but it never matches"
+        destination:
+          type: string
+          description: The destination's id
+        format:
+          type: string
+          description: The format's id; default is the built-in one
+        severity:
+          nullable: true
+          description: "Achtung's severities it takes; null: any"
+          type: array
+          items:
+            type: string
+            enum:
+              - critical
+              - warning
+              - info
+              - unknown
+        instance:
+          nullable: true
+          description: "Where the alert arrived; null: any"
+          type: array
+          items:
+            type: string
+        channel:
+          nullable: true
+          description: "Where the alert arrived; null: any"
+          type: array
+          items:
+            type: string
+        match:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationLabelConditionInput"
+          description: Every condition must hold
+        resolved:
+          type: boolean
+          description: Also posts the resolve, where the firing was posted
+        resent:
+          type: boolean
+          description: Also posts Alertmanager's resend of an alert still firing after an
+            hour
+      required:
+        - name
+        - enabled
+        - destination
+        - format
+        - severity
+        - instance
+        - channel
+        - match
+        - resolved
+        - resent
+      description: Which alerts go to a destination. For each destination, the first
+        route that matches decides
+    NotificationFormatInput:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          nullable: true
+          type: string
+        subject:
+          nullable: true
+          type: array
+          items:
+            type: string
+        summary:
+          nullable: true
+          type: string
+        text:
+          nullable: true
+          type: string
+        facts:
+          nullable: true
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+            required:
+              - name
+              - value
+        links:
+          nullable: true
+          type: array
+          items:
+            type: string
+            enum:
+              - runbook
+              - dashboard
+              - source
+        labels:
+          nullable: true
+          type: boolean
+      required:
+        - id
+        - title
+        - subject
+        - summary
+        - text
+        - facts
+        - links
+        - labels
+      description: "How a card reads: templates with {{labels.x}}, {{annotations.x}}
+        or {{alert.x}}. Null fields come from the default"
+    NotificationRoutingDraftInput:
+      type: object
+      properties:
+        routes:
+          maxItems: 500
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationRouteInput"
+          description: In order
+        formats:
+          maxItems: 100
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationFormatInput"
+      required:
+        - routes
+        - formats
+      description: Routes and formats as GET /api/notifications/config returns them
     Error:
       type: object
       properties:
@@ -1159,6 +1322,25 @@ components:
         - id
         - kind
       description: Where cards go. Its URL is a credential and is never returned
+    NotificationEditability:
+      type: object
+      properties:
+        editable:
+          type: boolean
+          description: Whether a save can work now
+        version:
+          nullable: true
+          description: What a save names as its base (the ConfigMap's version); null when
+            not editable
+          type: string
+        reason:
+          nullable: true
+          description: Why it can't be saved now; null when it can
+          type: string
+      required:
+        - editable
+        - version
+        - reason
     NotificationConfig:
       type: object
       properties:
@@ -1189,12 +1371,15 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/NotificationDestination"
+        editing:
+          $ref: "#/components/schemas/NotificationEditability"
       required:
         - source
         - error
         - routes
         - formats
         - destinations
+        - editing
       description: The chat notification routing as the server uses it now (ADR 0030, 0031)
     NotificationLastCard:
       type: object
@@ -1395,6 +1580,118 @@ components:
           description: Every configured destination
       required:
         - destinations
+    NotificationConfigSaved:
+      type: object
+      properties:
+        version:
+          type: string
+          description: The new version, for the next save
+      required:
+        - version
+    NotificationConfigVersionSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        savedAt:
+          type: string
+          format: date-time
+        origin:
+          type: string
+          enum:
+            - app
+            - outside
+          description: "app: saved in the app; outside: a change to the file the server
+            found"
+        savedBy:
+          nullable: true
+          description: Who saved it; null outside the app or without sign-in
+          type: string
+      required:
+        - id
+        - savedAt
+        - origin
+        - savedBy
+    NotificationConfigVersions:
+      type: object
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationConfigVersionSummary"
+          description: Newest first, at most 200
+      required:
+        - versions
+    NotificationConfigVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        savedAt:
+          type: string
+          format: date-time
+        origin:
+          type: string
+          enum:
+            - app
+            - outside
+          description: "app: saved in the app; outside: a change to the file the server
+            found"
+        savedBy:
+          nullable: true
+          description: Who saved it; null outside the app or without sign-in
+          type: string
+        yaml:
+          type: string
+          description: The file as it was
+      required:
+        - id
+        - savedAt
+        - origin
+        - savedBy
+        - yaml
+    NotificationLabel:
+      type: object
+      properties:
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: object
+            properties:
+              value:
+                type: string
+              count:
+                type: integer
+                minimum: 0
+                exclusiveMinimum: true
+                maximum: 9007199254740991
+            required:
+              - value
+              - count
+          description: The most frequent first, at most 20
+      required:
+        - name
+        - values
+    NotificationLabels:
+      type: object
+      properties:
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationLabel"
+          description: By name
+      required:
+        - labels
+      description: The labels of the alerts that changed in the last 7 days, counted
+        by occurrence
     IgnoredAlertNames:
       type: object
       properties:
@@ -2692,6 +2989,70 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationConfig"
+    put:
+      operationId: saveNotificationConfig
+      summary: Save the chat notification routing
+      tags:
+        - client
+      description: "Checks it as the server checks its file, writes it into the
+        ConfigMap the file is mounted from, uses it at once and records it in
+        the history. 422: it wouldn't load, with the field and why. 409: someone
+        saved since baseVersion; reload and redo. 403: the routing can't be
+        saved from the app (the reason says why). 502: Kubernetes refused or
+        couldn't be reached."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                baseVersion:
+                  type: string
+                  minLength: 1
+                  description: editing.version from GET /api/notifications/config, which this edit
+                    started from
+                routing:
+                  description: The edited routing; or yaml
+                  allOf:
+                    - $ref: "#/components/schemas/NotificationRoutingDraftInput"
+                yaml:
+                  description: The file's text, as YAML (or JSON); or routing
+                  type: string
+                  maxLength: 1048576
+              required:
+                - baseVersion
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationConfigSaved"
+        "403":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/notifications/destinations:
     get:
       operationId: listNotificationDestinations
@@ -2711,15 +3072,25 @@ paths:
       summary: What the routing would have posted in the last 7 days
       tags:
         - client
-      description: Replays the current routes over the alerts that fired or reopened
-        in the window. Send an empty object.
+      description: "Replays routes over the alerts that fired or reopened in the
+        window: the ones in use when the body is empty, else the draft in
+        routing or yaml (not both). 422: the draft wouldn't load, with the field
+        and why."
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              properties: {}
+              properties:
+                routing:
+                  description: The edited routing; or yaml
+                  allOf:
+                    - $ref: "#/components/schemas/NotificationRoutingDraftInput"
+                yaml:
+                  description: The file's text, as YAML (or JSON); or routing
+                  type: string
+                  maxLength: 1048576
       responses:
         "200":
           description: Default Response
@@ -2727,6 +3098,66 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationCheck"
+        "422":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/notifications/config/versions:
+    get:
+      operationId: listNotificationConfigVersions
+      summary: The routing's history
+      tags:
+        - client
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationConfigVersions"
+  /api/notifications/config/versions/{id}:
+    get:
+      operationId: getNotificationConfigVersion
+      summary: One version of the routing, with its file
+      tags:
+        - client
+      parameters:
+        - schema:
+            type: integer
+            minimum: 0
+            exclusiveMinimum: true
+            maximum: 9007199254740991
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationConfigVersion"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/notifications/labels:
+    get:
+      operationId: listNotificationLabels
+      summary: Label names and their frequent values, for writing a route
+      tags:
+        - client
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationLabels"
   /api/occurrences/{id}/handovers:
     post:
       operationId: createHandover

@@ -1,4 +1,4 @@
-import { parse, YAMLError } from "yaml";
+import { parse, stringify, YAMLError } from "yaml";
 import { z } from "zod";
 
 // Routes and formats (ADR 0030), from NOTIFICATIONS or the file NOTIFICATIONS_FILE names
@@ -106,6 +106,83 @@ export function unknownReferences(
       ? []
       : [{ path: ["routes", index, "format"], message: `no format "${format}" in formats` }]),
   ]);
+}
+
+/** A route as the routing holds it, read only: what `notificationsYaml` writes. */
+interface RouteToWrite {
+  readonly name?: string | undefined;
+  readonly enabled?: boolean | undefined;
+  readonly destination: string;
+  readonly format: string;
+  readonly match: Readonly<
+    Record<
+      string,
+      | readonly string[]
+      | { readonly not: readonly string[] }
+      | { readonly regex: string }
+      | { readonly present: boolean }
+    >
+  >;
+  readonly severity?: readonly string[] | undefined;
+  readonly instance?: readonly string[] | undefined;
+  readonly channel?: readonly string[] | undefined;
+  readonly resolved: boolean;
+  readonly resent: boolean;
+}
+
+/**
+ * The routing as the file the server writes (ADR 0031): one canonical form, so a save and
+ * the history compare cleanly. Fields at their default are left out, and a list of one is
+ * written as its value. Reads back to the same routing.
+ */
+export function notificationsYaml(routing: {
+  readonly formats: Readonly<Record<string, object>>;
+  readonly routes: readonly RouteToWrite[];
+}): string {
+  const routes = routing.routes.map(routeToWrite);
+  const formats = Object.keys(routing.formats).length === 0 ? {} : { formats: routing.formats };
+  return stringify({ ...formats, routes }, { lineWidth: 0 });
+}
+
+/** A list of one as its value. */
+function one(values: readonly string[]): string | string[] | undefined {
+  return values.length === 1 ? values[0] : [...values];
+}
+
+/** The route as the file has it: what is at its default left out. */
+function routeToWrite(route: RouteToWrite): Record<string, unknown> {
+  const written: Record<string, unknown> = {
+    name: route.name,
+    enabled: route.enabled === false ? false : undefined,
+    destination: route.destination,
+    format: route.format === "default" ? undefined : route.format,
+    severity: route.severity && one(route.severity),
+    instance: route.instance && one(route.instance),
+    channel: route.channel && one(route.channel),
+    match:
+      Object.keys(route.match).length === 0
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(route.match).map(([label, matcher]) => [label, matcherToWrite(matcher)]),
+          ),
+    resolved: route.resolved ? undefined : false,
+    resent: route.resent ? true : undefined,
+  };
+  return Object.fromEntries(Object.entries(written).filter(([, value]) => value !== undefined));
+}
+
+function matcherToWrite(matcher: RouteToWrite["match"][string]): unknown {
+  if (isValues(matcher)) {
+    return one(matcher);
+  }
+  if ("not" in matcher) {
+    return { not: one(matcher.not) };
+  }
+  return matcher;
+}
+
+function isValues(matcher: RouteToWrite["match"][string]): matcher is readonly string[] {
+  return Array.isArray(matcher);
 }
 
 /** Larger than any real routing; refused before parsing so a stray file can't eat memory. */

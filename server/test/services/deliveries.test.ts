@@ -2,7 +2,7 @@ import { asc } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { postToTeams } from "../../src/clients/teams-webhook.ts";
 import type { Database } from "../../src/db/client.ts";
-import { deliveries } from "../../src/db/schema.ts";
+import { deliveries } from "../../src/db/schema-notifications.ts";
 import type { IncomingAlert } from "../../src/domain/alert.ts";
 import { parseChannelSlug, parseInstanceName } from "../../src/domain/channel.ts";
 import type { NotificationRoute } from "../../src/domain/notification-route.ts";

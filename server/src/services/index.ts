@@ -17,6 +17,7 @@ import { ingestNotification } from "./ingest.ts";
 import type { IrmHeartbeats } from "./irm-heartbeats.ts";
 import { getOccurrenceGraph, type Metrics } from "./metrics.ts";
 import type { NotificationConfigView } from "./notification-config.ts";
+import { type NotificationEditing, notificationEditingFor } from "./notification-editing.ts";
 import { type DestinationInfo, notificationServicesFor } from "./notifications.ts";
 import { cancelOccurrenceReminder, remindDue, setOccurrenceReminder } from "./reminders.ts";
 import { getIgnoredAlertNames, setIgnoredAlertNames } from "./settings.ts";
@@ -115,6 +116,8 @@ export function servicesFor(
       notifications.heldUntil,
       now,
     ),
+    // Saving it and its history (ADR 0031); read only unless main.ts wires the ConfigMap.
+    notificationEditing: notifications.editing ?? readOnlyEditing(db, notifications, now),
   };
 }
 
@@ -124,6 +127,19 @@ export interface NotificationMonitors {
   readonly destinations: readonly DestinationInfo[];
   /** Until when a destination gets nothing; the delivery sweep knows. */
   readonly heldUntil: (destination: string) => Date | null;
+  /** Saving the routing from the app; read only when absent. */
+  readonly editing?: NotificationEditing;
+}
+
+/** Saving that never can: without a routing file to save into. */
+function readOnlyEditing(db: Database, notifications: NotificationMonitors, now: () => Date) {
+  return notificationEditingFor(db, {
+    config: { ...notifications.config, text: () => null, apply: () => undefined },
+    store: null,
+    parse: () => ({ ok: false, error: "no routing file" }),
+    serialize: () => "",
+    now,
+  });
 }
 
 const noNotifications: NotificationMonitors = {

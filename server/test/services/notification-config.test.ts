@@ -61,13 +61,66 @@ describe("notificationConfigFrom (ADR 0031)", () => {
       },
     );
 
-    expect(await config.reload()).toEqual({ status: "loaded", routes: 2, formats: 0 });
+    expect(await config.reload()).toEqual({
+      status: "loaded",
+      routes: 2,
+      formats: 0,
+      text: "a\nb",
+    });
     expect(destinations(config)).toEqual(["a", "b"]);
     expect(await config.reload()).toBeNull();
 
     file.set("c");
-    expect(await config.reload()).toEqual({ status: "loaded", routes: 1, formats: 0 });
+    expect(await config.reload()).toEqual({ status: "loaded", routes: 1, formats: 0, text: "c" });
     expect(destinations(config)).toEqual(["c"]);
+  });
+
+  it("keeps a save while the file still holds what it replaced, for a while", async () => {
+    const file = fakeFile("a");
+    let clock = 0;
+    const config = notificationConfigFrom(
+      "/etc/n.yaml",
+      { routes: [], formats: new Map() },
+      { parse, read: file.read, now: () => clock },
+    );
+    await config.reload();
+
+    config.apply("b", parse("b").value as NotificationRouting);
+
+    // The kubelet hasn't brought the new file yet.
+    expect(await config.reload()).toBeNull();
+    expect(destinations(config)).toEqual(["b"]);
+    expect(config.text()).toBe("b");
+    // Then it does: no news either.
+    file.set("b");
+    expect(await config.reload()).toBeNull();
+    // The old content coming back later is a change made outside.
+    file.set("a");
+    expect(await config.reload()).toMatchObject({ status: "loaded", text: "a" });
+
+    // A file that never follows a save is read again after five minutes.
+    config.apply("c", parse("c").value as NotificationRouting);
+    expect(await config.reload()).toBeNull();
+    clock += 5 * 60_000 + 1;
+    expect(await config.reload()).toMatchObject({ status: "loaded", text: "a" });
+  });
+
+  it("keeps a save that fixed an invalid file, without the old error", async () => {
+    const file = fakeFile("a");
+    const config = notificationConfigFrom(
+      "/etc/n.yaml",
+      { routes: [], formats: new Map() },
+      { parse, read: file.read },
+    );
+    await config.reload();
+    file.set("bad");
+    await config.reload();
+
+    config.apply("b", parse("b").value as NotificationRouting);
+
+    expect(await config.reload()).toBeNull();
+    expect(config.status().error).toBeNull();
+    expect(destinations(config)).toEqual(["b"]);
   });
 
   it("keeps the last good routing when the file turns invalid, and says so once", async () => {

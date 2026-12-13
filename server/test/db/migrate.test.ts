@@ -40,6 +40,7 @@ describe("migrateDatabase", () => {
       "handovers",
       "ignored_alert_names",
       "invites",
+      "notification_config_versions",
       "occurrences",
       "reminders",
     ]);

@@ -101,5 +101,10 @@
             "id": "payments",
             "kind": "teams-webhook"
         }
-    ]
+    ],
+    "editing": {
+        "editable": true,
+        "version": "48211",
+        "reason": null
+    }
 }

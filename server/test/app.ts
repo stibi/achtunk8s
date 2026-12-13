@@ -13,6 +13,7 @@ import { type Identity, identityFor } from "../src/services/identity.ts";
 import { type NotificationMonitors, servicesFor } from "../src/services/index.ts";
 import { type IrmHeartbeatsOptions, irmHeartbeatsFrom } from "../src/services/irm-heartbeats.ts";
 import { type MetricsBackend, type MetricsOptions, metricsFrom } from "../src/services/metrics.ts";
+import type { NotificationEditing } from "../src/services/notification-editing.ts";
 import { type Reconciler, reconcilerFor } from "../src/services/reconcile.ts";
 import { type SilencesOptions, silencesFrom } from "../src/services/silences.ts";
 import { alertmanagerSource } from "../src/sources/alertmanager/index.ts";
@@ -71,7 +72,18 @@ export const unusedServices: Services = {
       throw new Error("this test uses no services");
     },
     listDestinations: unused,
+    labels: unused,
     check: unused,
+  },
+  notificationEditing: {
+    editability: unused,
+    routingOf: () => {
+      throw new Error("this test uses no services");
+    },
+    save: unused,
+    recordSeen: unused,
+    listVersions: unused,
+    getVersion: unused,
   },
 };
 
@@ -105,6 +117,8 @@ export interface TestAppOptions {
   readonly authRequired?: boolean;
   /** Chat notifications: the routing as it is at each call, the destinations, pacing. */
   readonly notifications?: NotificationMonitors;
+  /** Saving the routing (ADR 0031), made on the test database; read only by default. */
+  readonly notificationEditing?: (db: Database) => NotificationEditing;
 }
 
 /** The real app on a fresh test database. */
@@ -138,7 +152,16 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
         ...(options.now === undefined ? {} : { now: options.now }),
         ...options.metricsOptions,
       }),
-      ...(options.notifications === undefined ? {} : { notifications: options.notifications }),
+      ...(options.notifications === undefined
+        ? {}
+        : {
+            notifications: {
+              ...options.notifications,
+              ...(options.notificationEditing === undefined
+                ? {}
+                : { editing: options.notificationEditing(db) }),
+            },
+          }),
     },
     options.now,
   );

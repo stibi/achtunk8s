@@ -1,7 +1,8 @@
 import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import type { PastFiring } from "../domain/notification-activity.ts";
 import type { Database } from "./client.ts";
-import { channels, deliveries, events, occurrences } from "./schema.ts";
+import { channels, events, occurrences } from "./schema.ts";
+import { deliveries } from "./schema-notifications.ts";
 
 /**
  * The alerts that fired or reopened since `since`, newest first, at most `limit`: what
@@ -99,4 +100,36 @@ export async function destinationRecords(
     });
   }
   return records;
+}
+
+/** A label name and its most frequent values, for the app's autocomplete (ADR 0031). */
+export interface LabelValues {
+  readonly name: string;
+  readonly values: readonly { readonly value: string; readonly count: number }[];
+}
+
+/**
+ * The labels of the occurrences that changed since `since`: each name, sorted, with its
+ * `perName` most frequent values. Counted by occurrence, not by notification.
+ */
+export async function labelValues(
+  db: Database,
+  since: Date,
+  perName: number,
+): Promise<LabelValues[]> {
+  const rows = await db.execute<{ name: string; value: string; count: number }>(sql`
+    select name, value, count from (
+      select label.key as name, label.value as value, count(*)::int as count,
+        row_number() over (partition by label.key order by count(*) desc, label.value) as rank
+      from ${occurrences}, jsonb_each_text(${occurrences.labels}) as label
+      where ${occurrences.lastEventAt} > ${since}
+      group by label.key, label.value
+    ) counted
+    where rank <= ${perName}
+    order by name, count desc, value`);
+  const byName = new Map<string, { value: string; count: number }[]>();
+  for (const { name, value, count } of rows.rows) {
+    byName.set(name, [...(byName.get(name) ?? []), { value, count }]);
+  }
+  return [...byName].map(([name, values]) => ({ name, values }));
 }

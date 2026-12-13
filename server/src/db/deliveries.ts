@@ -2,7 +2,8 @@ import { and, asc, desc, eq, gt, inArray, lt, lte, notInArray, sql } from "drizz
 import type { Delivery } from "../domain/notification-route.ts";
 import type { ChangeKind } from "../domain/occurrence.ts";
 import type { Database, Transaction } from "./client.ts";
-import { deliveries, events, occurrences } from "./schema.ts";
+import { events, occurrences } from "./schema.ts";
+import { deliveries } from "./schema-notifications.ts";
 
 /** Queues `planned` for the event, in the transaction that recorded it (ADR 0030). */
 export async function queueDeliveries(

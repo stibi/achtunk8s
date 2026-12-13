@@ -122,6 +122,33 @@ describe("loadConfig: notifications (ADR 0030, 0031)", () => {
     ).toThrow(/NOTIFICATIONS or NOTIFICATIONS_FILE, not both/);
   });
 
+  it("finds the ConfigMap the file is saved into, and the Kubernetes API, for the app's edits", () => {
+    const env = {
+      DATABASE_URL: databaseUrl,
+      NOTIFICATIONS_FILE: "/etc/achtung/notifications.yaml",
+      NOTIFICATIONS_CONFIGMAP: "notification-routes",
+      KUBERNETES_SERVICE_HOST: "fd00::1",
+    };
+
+    expect(loadConfig(env).notifications.configMap).toEqual({
+      name: "notification-routes",
+      key: "notifications.yaml",
+      apiUrl: "https://[fd00::1]:443",
+    });
+    expect(
+      loadConfig({ ...env, NOTIFICATIONS_CONFIGMAP: undefined }).notifications.configMap,
+    ).toBeNull();
+    expect(() => loadConfig({ ...env, NOTIFICATIONS_FILE: undefined })).toThrow(
+      /NOTIFICATIONS_CONFIGMAP/,
+    );
+    expect(() => loadConfig({ ...env, KUBERNETES_SERVICE_HOST: undefined })).toThrow(
+      /KUBERNETES_SERVICE_HOST/,
+    );
+    expect(() => loadConfig({ ...env, NOTIFICATIONS_CONFIGMAP: "Not A Name" })).toThrow(
+      /NOTIFICATIONS_CONFIGMAP/,
+    );
+  });
+
   it("never quotes a webhook URL in an error", () => {
     const message = failure(
       { routes: [] },

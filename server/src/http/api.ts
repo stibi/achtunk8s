@@ -25,6 +25,7 @@ import {
 import { registerHandoverRoutes } from "./handovers.ts";
 import { registerHomeRoutes } from "./home.ts";
 import { registerMetricsRoutes } from "./metrics.ts";
+import { registerNotificationEditingRoutes } from "./notification-editing.ts";
 import { registerNotificationRoutes } from "./notifications.ts";
 import { registerReminderRoutes } from "./reminder.ts";
 import { registerSettingsRoutes } from "./settings.ts";
@@ -161,6 +162,7 @@ export function registerApiRoutes(app: FastifyInstance, inbox: Inbox): void {
     registerHomeRoutes(api, inbox);
     registerSettingsRoutes(api, inbox);
     registerNotificationRoutes(api, inbox);
+    registerNotificationEditingRoutes(api, inbox);
     registerHandoverRoutes(api, inbox.handovers);
   });
 }

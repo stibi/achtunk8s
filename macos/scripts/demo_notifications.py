@@ -79,6 +79,7 @@ def config():
         "routes": ROUTES,
         "formats": FORMATS,
         "destinations": DESTINATIONS,
+        "editing": {"editable": True, "version": "1", "reason": None},
     }
 
 

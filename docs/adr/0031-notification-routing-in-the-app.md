@@ -65,6 +65,10 @@ The user decided (2026-12-13):
   so a second save never overwrites the first.
 - **Without `NOTIFICATIONS_CONFIGMAP`** (outside Kubernetes, or with `NOTIFICATIONS`) the app
   shows the config read-only, saying why.
+- **A change made outside waits for the server.** While the ConfigMap holds something other
+  than the file the server uses (someone edited it, and the kubelet hasn't caught up), the
+  config isn't editable, so nobody saves over a change they haven't seen. An invalid file
+  is the exception: the app may fix it.
 - **Flux creates the ConfigMap once.** It carries
   `kustomize.toolkit.fluxcd.io/ssa: IfNotPresent`, so Flux seeds it from git and never
   reverts the app's edits. The git copy is the starting point, not the live config.
@@ -80,12 +84,13 @@ Client routes, so they need a device token (ADR 0028). None returns a webhook UR
 
 - `GET /api/notifications/config`: the config, its version, where it comes from (`file`,
   `env`, none), whether it can be saved and why not, and the current error if the file is
-  invalid. Step 2 returns the source, the error, the routes, formats and destinations;
-  the version and whether it can be saved come with saving.
-- `PUT /api/notifications/config`: the new config and the version it is based on. 422 with
-  the field and the reason, 409 on a conflict.
-- `POST /api/notifications/check`: a config to try without saving, or none for the one in
-  use (step 2 knows only that). Returns its errors and, per route and per destination, the
+  invalid. Whether it can be saved and its version are in `editing`.
+- `PUT /api/notifications/config`: the new config and the version it is based on, either
+  as routes and formats in the shape `GET` returns or as the file's YAML. 422 with the
+  field and the reason, 409 on a conflict, 403 when it can't be saved, 502 when
+  Kubernetes refuses.
+- `POST /api/notifications/check`: a config to try without saving (either shape), or none
+  for the one in use. 422 when it wouldn't load; else, per route and per destination, the
   alerts it would have sent in the last 7 days: the count, how many an earlier route took,
   and the latest few occurrences. It replays the matcher over the
   `fired` and `reopened` events of those days, with ADR 0030's rule that the first
@@ -137,5 +142,6 @@ already has a Notifications section, for the Mac's own banners):
 - **A route can be wrong for up to a save.** `check` makes that visible, and a restore
   undoes it.
 - **Build order**, each step useful alone: (1, done) the file and reloading, no app change;
-  (2, done) the read-only API and window: destinations, routes, `check` counts; (3) editing,
-  saving, history and preview; (4) "Send alerts like this to…".
+  (2, done) the read-only API and window: destinations, routes, `check` counts; (3a, done)
+  the server's saving, history, `check` of a draft and `labels`; (3b) the app's editor and
+  history, with `preview` and the test card; (4) "Send alerts like this to…".

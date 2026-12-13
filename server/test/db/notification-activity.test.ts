@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Database } from "../../src/db/client.ts";
 import { destinationRecords, pastFirings } from "../../src/db/notification-activity.ts";
-import { deliveries, events } from "../../src/db/schema.ts";
+import { events } from "../../src/db/schema.ts";
+import { deliveries } from "../../src/db/schema-notifications.ts";
 import { parseChannelSlug, parseInstanceName } from "../../src/domain/channel.ts";
 import { ingestNotification } from "../../src/services/ingest.ts";
 import { crashLoop, crashLoopResolved } from "../api.ts";

@@ -6,7 +6,7 @@ import { severity, timestamp } from "./api-schemas.ts";
 // The JSON of the notification routes (ADR 0031) and how a reply is made. Nothing here
 // holds a destination's URL: it is a credential (ADR 0030).
 
-const labelConditionBody = z
+export const labelConditionBody = z
   .object({
     label: z.string(),
     operator: z
@@ -20,7 +20,7 @@ const labelConditionBody = z
   })
   .meta({ id: "NotificationLabelCondition" });
 
-const routeBody = z
+export const routeBody = z
   .object({
     name: z.string().nullable().describe("What the route is for, as written in the config"),
     enabled: z.boolean().describe("False: kept in the config, but it never matches"),
@@ -40,7 +40,7 @@ const routeBody = z
   )
   .meta({ id: "NotificationRoute" });
 
-const formatBody = z
+export const formatBody = z
   .object({
     id: z.string(),
     title: z.string().nullable(),
@@ -80,6 +80,18 @@ export const configBody = z
     routes: z.array(routeBody).describe("In order"),
     formats: z.array(formatBody).describe("The formats the config defines, by id"),
     destinations: z.array(destinationBody),
+    editing: z
+      .object({
+        editable: z.boolean().describe("Whether a save can work now"),
+        version: z
+          .string()
+          .nullable()
+          .describe(
+            "What a save names as its base (the ConfigMap's version); null when not editable",
+          ),
+        reason: z.string().nullable().describe("Why it can't be saved now; null when it can"),
+      })
+      .meta({ id: "NotificationEditability" }),
   })
   .describe("The chat notification routing as the server uses it now (ADR 0030, 0031)")
   .meta({ id: "NotificationConfig" });
@@ -180,6 +192,7 @@ export const destinationsBody = z
 
 export async function configReply(inbox: Inbox): Promise<z.input<typeof configBody>> {
   const config = inbox.notifications.getConfig();
+  const editing = await inbox.notificationEditing.editability();
   return {
     source: config.source,
     error: config.error,
@@ -195,6 +208,9 @@ export async function configReply(inbox: Inbox): Promise<z.input<typeof configBo
       labels: format.labels ?? null,
     })),
     destinations: [...config.destinations],
+    editing: editing.editable
+      ? { editable: true, version: editing.version, reason: null }
+      : { editable: false, version: null, reason: editing.reason },
   };
 }
 
@@ -208,8 +224,11 @@ export async function destinationsReply(inbox: Inbox): Promise<z.input<typeof de
   };
 }
 
-export async function checkReply(inbox: Inbox): Promise<z.input<typeof checkBody>> {
-  const check = await inbox.notifications.check();
+export async function checkReply(
+  inbox: Inbox,
+  routes?: readonly NotificationRoute[],
+): Promise<z.input<typeof checkBody>> {
+  const check = await inbox.notifications.check(routes);
   const named = inbox.notifications.getConfig().destinations.map(({ id }) => id);
   return {
     since: check.since.toISOString(),

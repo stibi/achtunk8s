@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseNotificationsFile } from "../../src/config/notifications.ts";
+import { notificationsYaml, parseNotificationsFile } from "../../src/config/notifications.ts";
 
 const destinations = new Set(["team"]);
 
@@ -93,5 +93,64 @@ routes:
       ),
     ].join("\n");
     expect(failure(laughs)).toMatch(/not valid YAML/);
+  });
+});
+
+describe("notificationsYaml (ADR 0031)", () => {
+  const file = `
+formats:
+  short:
+    title: "{{labels.alertname}}"
+    links: [runbook]
+routes:
+  - name: Payments criticals
+    destination: team
+    format: short
+    severity: [critical]
+    instance: [lab, prod]
+    match:
+      namespace: [payments]
+      alertname: { not: [Watchdog] }
+      pod: { regex: "api-.*" }
+      node: { present: false }
+    resent: true
+  - destination: team
+    enabled: false
+    resolved: false
+`;
+
+  it("writes what reads back to the same routing", () => {
+    const value = routing(file);
+    expect(routing(notificationsYaml(value))).toEqual(value);
+  });
+
+  it("leaves defaults out and writes a list of one as its value", () => {
+    expect(notificationsYaml(routing(file))).toBe(`formats:
+  short:
+    title: "{{labels.alertname}}"
+    links:
+      - runbook
+routes:
+  - name: Payments criticals
+    destination: team
+    format: short
+    severity: critical
+    instance:
+      - lab
+      - prod
+    match:
+      namespace: payments
+      alertname:
+        not: Watchdog
+      pod:
+        regex: api-.*
+      node:
+        present: false
+    resent: true
+  - enabled: false
+    destination: team
+    resolved: false
+`);
+    expect(notificationsYaml(routing(""))).toBe("routes: []\n");
   });
 });

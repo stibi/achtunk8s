@@ -12,7 +12,7 @@ cp -R drizzle/. "$scratch"
 # drizzle-kit exits 0 even when it fails, so judge it by what it prints, never by the exit
 # code. Keep these flags in sync with drizzle.config.ts (a config file can't redirect --out).
 output="$(pnpm exec drizzle-kit generate --dialect postgresql --casing snake_case \
-  --schema src/db/schema.ts --out "$scratch" --name pending 2>&1)" || true
+  --schema "src/db/schema*.ts" --out "$scratch" --name pending 2>&1)" || true
 
 if grep -q "No schema changes" <<<"$output"; then
   exit 0

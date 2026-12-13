@@ -6,6 +6,12 @@ import {
   notificationsSchema,
   unknownReferences,
 } from "./config/notifications.ts";
+import {
+  configMapEnv,
+  configMapEnvIssues,
+  configMapOf,
+  type NotificationsConfigMap,
+} from "./config/notifications-configmap.ts";
 
 // One instance's Alertmanager. The instance name is the one in the ingest URL (ADR 0006).
 const alertmanagerSchema = z
@@ -141,6 +147,7 @@ const envSchema = z
     // The same as YAML in a file, e.g. a mounted ConfigMap, which the server rereads while it
     // runs and the app edits (ADR 0031). Instead of NOTIFICATIONS.
     NOTIFICATIONS_FILE: z.string().min(1).optional(),
+    ...configMapEnv,
     // Whether every client route needs a signed-in device (ADR 0028). false only while
     // moving a deployment to sign-in: requests without a token are served anonymously.
     AUTH_REQUIRED: z.stringbool().default(true),
@@ -156,6 +163,7 @@ const envSchema = z
     message: "NOTIFICATIONS or NOTIFICATIONS_FILE, not both",
     path: ["NOTIFICATIONS_FILE"],
   })
+  .superRefine(configMapEnvIssues)
   .superRefine(
     ({ NOTIFICATIONS: notifications, NOTIFICATION_DESTINATIONS: destinations }, context) => {
       const ids = new Set(Object.keys(destinations ?? {}));
@@ -210,6 +218,8 @@ export interface Config {
     readonly routes: NotificationsDocument["routes"];
     /** Where routes and formats are reread from while the server runs; null: they're fixed. */
     readonly file: string | null;
+    /** The ConfigMap the app saves the file into (ADR 0031); null: read only in the app. */
+    readonly configMap: NotificationsConfigMap | null;
   };
   /** Whether client routes need a signed-in device (ADR 0028). */
   readonly authRequired: boolean;
@@ -254,6 +264,7 @@ export function loadConfig(
       formats: new Map(Object.entries(result.data.NOTIFICATIONS?.formats ?? {})),
       routes: result.data.NOTIFICATIONS?.routes ?? [],
       file: result.data.NOTIFICATIONS_FILE ?? null,
+      configMap: configMapOf(result.data),
     },
     authRequired: result.data.AUTH_REQUIRED,
     handlerTokens:

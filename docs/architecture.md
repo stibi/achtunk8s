@@ -38,7 +38,7 @@ layers above it.
 | Composition root | `main.ts`, `admin.ts` | everything | `main.ts`: read config, build dependencies, start the HTTP server, shut down on SIGTERM. `admin.ts`: the command line for sign-in (invite, list, revoke). Nothing imports them. |
 | HTTP | `http/` | services, sources (index only), domain, config types | Fastify app, routes, request/response schemas. Thin: parse the request, call a service, map the result to a response. Never touches `db/`; `main.ts` passes services in. |
 | Services | `services/` | db, clients, sources (index only), domain | Use cases such as ingest, silence, list. Owns transactions. |
-| Clients | `clients/` | domain, zod | Calls to other systems' APIs, e.g. Alertmanager's silences and alerts, Grafana IRM's alert groups, a Prometheus-compatible range query. Maps their answers to domain types. |
+| Clients | `clients/` | domain, zod | Calls to other systems' APIs, e.g. Alertmanager's silences and alerts, Grafana IRM's alert groups, a Prometheus-compatible range query, the Kubernetes ConfigMap that holds the notification routing. Maps their answers to domain types. |
 | Storage | `db/` | domain | Drizzle schema, migrations, repositories. Maps rows to domain types and back. |
 | Sources | `sources/` | domain, zod | One folder per source. Turns a raw webhook body into `IncomingAlert[]`. No I/O. |
 | Domain | `domain/` | nothing | Types and pure functions: alert model, severity, lifecycle rules. No libraries, no I/O. |
@@ -524,6 +524,14 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   file never stops the server: at start it runs without routes, later it keeps the last
   good config, and either way it logs why at error. A route may also have a `name` and
   `enabled: false`, which keeps it in the file but never matches.
+- `NOTIFICATIONS_CONFIGMAP` names the ConfigMap the file is mounted from, in the server's
+  own namespace; the file's name is its key. With it, `PUT /api/notifications/config`
+  checks a routing, patches it into the ConfigMap (`clients/kubernetes.ts`, the pod's
+  service account, `resourceVersion` for optimistic locking), applies it at once and
+  records it in `notification_config_versions`, as does a change the server sees in the
+  file without a save (ADR 0031). It needs `NOTIFICATIONS_FILE` and
+  `KUBERNETES_SERVICE_HOST`; without a service account the server logs why and stays
+  read only.
 - `HANDLER_TOKENS` is a JSON object of handler id → token (at least 16 characters),
   the plugins that may use the handler API (ADR 0023). Secrets, so set it from a secret.
   Without it no plugin can connect; only with `AUTH_REQUIRED=false` is the handler API

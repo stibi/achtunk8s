@@ -1,4 +1,6 @@
-import { parseNotificationsFile } from "./config/notifications.ts";
+import { readFile } from "node:fs/promises";
+import { readConfigMapKey, writeConfigMapKey } from "./clients/kubernetes.ts";
+import { notificationsYaml, parseNotificationsFile } from "./config/notifications.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase, ping } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
@@ -10,7 +12,11 @@ import { identityFor } from "./services/identity.ts";
 import { servicesFor } from "./services/index.ts";
 import { irmHeartbeatsFrom } from "./services/irm-heartbeats.ts";
 import { metricsFrom } from "./services/metrics.ts";
-import { notificationConfigFrom } from "./services/notification-config.ts";
+import {
+  type NotificationRouting,
+  notificationConfigFrom,
+} from "./services/notification-config.ts";
+import { notificationEditingFor, type RoutingStore } from "./services/notification-editing.ts";
 import { reconcilerFor } from "./services/reconcile.ts";
 import { silencesFrom } from "./services/silences.ts";
 import { alertmanagerSource } from "./sources/alertmanager/index.ts";
@@ -49,16 +55,33 @@ const changes = changesFeed();
 const { destinations, file: notificationsFile } = config.notifications;
 // Routes and formats: fixed from NOTIFICATIONS, or reread from NOTIFICATIONS_FILE (ADR 0031).
 const destinationIds = new Set(destinations.keys());
+function parseRouting(
+  text: string,
+): { ok: true; value: NotificationRouting } | { ok: false; error: string } {
+  const parsed = parseNotificationsFile(text, destinationIds);
+  return parsed.ok
+    ? {
+        ok: true,
+        value: { ...parsed.value, formats: new Map(Object.entries(parsed.value.formats)) },
+      }
+    : parsed;
+}
 const notificationConfig = notificationConfigFrom(notificationsFile, config.notifications, {
-  parse: (text) => {
-    const parsed = parseNotificationsFile(text, destinationIds);
-    return parsed.ok
-      ? {
-          ok: true,
-          value: { ...parsed.value, formats: new Map(Object.entries(parsed.value.formats)) },
-        }
-      : parsed;
-  },
+  parse: parseRouting,
+});
+/** Why the routing can't be saved despite NOTIFICATIONS_CONFIGMAP; logged at start. */
+let storeProblem: string | null = null;
+
+// Saving it from the app into its ConfigMap (ADR 0031), with the pod's service account.
+const notificationEditing = notificationEditingFor(db, {
+  config: notificationConfig,
+  store: await routingStore(),
+  parse: parseRouting,
+  serialize: (routing) =>
+    notificationsYaml({ formats: Object.fromEntries(routing.formats), routes: routing.routes }),
+  now: () => new Date(),
+  onHistoryError: (error) =>
+    app.log.error({ err: error }, "notification routing saved, but not recorded in its history"),
 });
 // Posts the queued chat notifications (ADR 0030); the sweep runs below. Made here because
 // the app shows which destinations it holds back.
@@ -71,6 +94,7 @@ const notifications = {
   // Ids and kinds only: a URL is a credential and never leaves the server.
   destinations: [...destinations].map(([id, { kind }]) => ({ id, kind })),
   heldUntil: deliveries.heldUntil,
+  editing: notificationEditing,
 };
 const services = servicesFor(db, {
   silences,
@@ -182,6 +206,8 @@ async function reloadNotifications(): Promise<void> {
       { file: notificationsFile, routes: routeCount, formats: formatCount },
       "notification routes loaded",
     );
+    // A change made outside the app (or the first file) goes into the history.
+    unrecorded = result.text;
   } else if (result?.status === "invalid") {
     app.log.error(
       { file: notificationsFile, reason: result.error },
@@ -189,6 +215,20 @@ async function reloadNotifications(): Promise<void> {
         ? "notification routes invalid, keeping the last good ones"
         : "notification routes invalid, sending no notifications until they are fixed",
     );
+  }
+  await recordUnrecorded();
+}
+// The file text loaded last, until it is in the history; retried on every reload.
+let unrecorded: string | null = null;
+async function recordUnrecorded(): Promise<void> {
+  if (unrecorded === null) {
+    return;
+  }
+  try {
+    await notificationEditing.recordSeen(unrecorded);
+    unrecorded = null;
+  } catch (error) {
+    app.log.error({ err: error }, "could not record the notification routes in their history");
   }
 }
 const reloadNotificationsEveryMs = 10_000;
@@ -236,6 +276,9 @@ if (!config.authRequired) {
     "Nobody can sign in yet. Make the first invite code in the server's container: node src/admin.ts invite",
   );
 }
+if (storeProblem !== null) {
+  app.log.error({ reason: storeProblem }, "notification routing can't be saved from the app");
+}
 // Before the first notification arrives, so it is routed by the file.
 await reloadNotifications();
 await app.listen({ host: config.host, port: config.port });
@@ -246,3 +289,32 @@ reminding.start(0);
 delivering.start(0);
 sweeping.start(sweepEveryMs);
 reloadingNotifications.start(reloadNotificationsEveryMs);
+
+/**
+ * The ConfigMap the routing file is mounted from, through the Kubernetes API (ADR 0031);
+ * null without NOTIFICATIONS_CONFIGMAP, or without a service account: the app shows the
+ * routing read only then.
+ */
+async function routingStore(): Promise<RoutingStore | { unavailable: string } | null> {
+  const target = config.notifications.configMap;
+  if (target === null) {
+    return null;
+  }
+  const account = "/var/run/secrets/kubernetes.io/serviceaccount";
+  try {
+    const key = {
+      ...target,
+      namespace: (await readFile(`${account}/namespace`, "utf8")).trim(),
+      ca: await readFile(`${account}/ca.crt`, "utf8"),
+      // A projected token rotates: read for every call.
+      token: () => readFile(`${account}/token`, "utf8"),
+    };
+    return {
+      read: () => readConfigMapKey(key),
+      write: (text, version) => writeConfigMapKey(key, text, version),
+    };
+  } catch (error) {
+    storeProblem = `no service account in ${account} (${(error as NodeJS.ErrnoException).code ?? "unreadable"})`;
+    return { unavailable: storeProblem };
+  }
+}

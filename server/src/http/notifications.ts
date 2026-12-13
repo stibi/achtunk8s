@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { Api, Inbox } from "./api-contract.ts";
+import { errorBody } from "./api-schemas.ts";
+import { draftFields, draftOf } from "./notification-drafts.ts";
 import {
   checkBody,
   checkReply,
@@ -44,11 +46,27 @@ export function registerNotificationRoutes(api: Api, inbox: Inbox): void {
         operationId: "checkNotificationRouting",
         summary: "What the routing would have posted in the last 7 days",
         description:
-          "Replays the current routes over the alerts that fired or reopened in the window. Send an empty object.",
-        body: z.object({}),
-        response: { 200: checkBody },
+          "Replays routes over the alerts that fired or reopened in the window: the ones in use when the body is empty, " +
+          "else the draft in routing or yaml (not both). 422: the draft wouldn't load, with the field and why.",
+        body: z
+          .object(draftFields)
+          .refine(
+            (body) => body.routing === undefined || body.yaml === undefined,
+            "routing or yaml, not both",
+          ),
+        response: { 200: checkBody, 422: errorBody },
       },
     },
-    async () => checkReply(inbox),
+    async (request, reply) => {
+      if (request.body.routing === undefined && request.body.yaml === undefined) {
+        return checkReply(inbox);
+      }
+      const draft = draftOf(request.body);
+      const routing = draft.ok ? inbox.notificationEditing.routingOf(draft.draft) : draft;
+      if (!routing.ok) {
+        return reply.code(422).send({ error: routing.error });
+      }
+      return checkReply(inbox, routing.value.routes);
+    },
   );
 }

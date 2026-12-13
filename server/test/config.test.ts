@@ -13,7 +13,13 @@ describe("loadConfig", () => {
       alertmanagers: new Map(),
       irm: null,
       metrics: new Map(),
-      notifications: { destinations: new Map(), formats: new Map(), routes: [], file: null },
+      notifications: {
+        destinations: new Map(),
+        formats: new Map(),
+        routes: [],
+        file: null,
+        configMap: null,
+      },
       authRequired: true,
       handlerTokens: null,
     });

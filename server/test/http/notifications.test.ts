@@ -1,7 +1,8 @@
 import { eq, inArray } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { postToTeams } from "../../src/clients/teams-webhook.ts";
-import { deliveries, events } from "../../src/db/schema.ts";
+import { events } from "../../src/db/schema.ts";
+import { deliveries } from "../../src/db/schema-notifications.ts";
 import type { FormatOverrides } from "../../src/domain/notification-message.ts";
 import type { NotificationRoute } from "../../src/domain/notification-route.ts";
 import { deliveriesFrom } from "../../src/services/deliveries.ts";
@@ -120,6 +121,12 @@ describe("GET /api/notifications/config (ADR 0031)", () => {
         { id: "team", kind: "teams-webhook" },
         { id: "other", kind: "teams-webhook" },
       ],
+      // Without NOTIFICATIONS_CONFIGMAP: read only (saving: test/http/notification-editing.test.ts).
+      editing: {
+        editable: false,
+        version: null,
+        reason: expect.stringContaining("NOTIFICATIONS_CONFIGMAP"),
+      },
     });
   });
 
