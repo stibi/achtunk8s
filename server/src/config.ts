@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  type Format,
+  idSchema,
+  type NotificationsDocument,
+  notificationsSchema,
+  unknownReferences,
+} from "./config/notifications.ts";
 
 // One instance's Alertmanager. The instance name is the one in the ingest URL (ADR 0006).
 const alertmanagerSchema = z
@@ -98,85 +105,11 @@ function json<T extends z.ZodType>(schema: T) {
     .pipe(schema);
 }
 
-const idSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "lowercase letters, digits, -");
-const oneOrMore = <T extends z.ZodType>(item: T) =>
-  z.union([item, z.array(item).min(1)]).transform((value) => [value].flat() as z.output<T>[]);
-
 // Where notifications go (ADR 0030). The URL is a credential: no message here quotes it.
 const destinationSchema = z.strictObject({
   kind: z.literal("teams-webhook"),
   url: z.url({ protocol: /^https?$/ }).refine(withoutCredentialsIfURL, "no credentials in the URL"),
 });
-
-// A label's condition in a route: ADR 0027's value or list, or `not`, `regex`, `present`.
-const labelMatcherSchema = z.union([
-  oneOrMore(z.string()),
-  z.strictObject({ not: oneOrMore(z.string()) }),
-  z.strictObject({ regex: z.string().refine(isRegex, "not a valid regular expression") }),
-  z.strictObject({ present: z.boolean() }),
-]);
-
-function isRegex(pattern: string): boolean {
-  try {
-    return new RegExp(pattern, "u") instanceof RegExp;
-  } catch {
-    return false;
-  }
-}
-
-const placeholderReference =
-  /^(?:(?:labels|annotations)\.[A-Za-z_][A-Za-z0-9_]*|alert\.(?:title|summary|severity|instance|channel))$/;
-
-// Text with {{…}} placeholders, e.g. "{{labels.pod|labels.deployment}} is down".
-const templateSchema = z.string().max(500).refine(isTemplate, {
-  message:
-    "use {{labels.<name>}}, {{annotations.<name>}} or {{alert.<title|summary|severity|instance|channel>}}; a | b takes the first that is set",
-});
-
-function isTemplate(template: string): boolean {
-  const rest = template.replaceAll(/\{\{([^{}]*)\}\}/g, (whole, expression: string) =>
-    expression.split("|").every((choice) => placeholderReference.test(choice.trim())) ? "" : whole,
-  );
-  return !rest.includes("{{") && !rest.includes("}}");
-}
-
-// How a notification reads; a missing field comes from the built-in default (ADR 0030).
-const formatSchema = z
-  .object({
-    title: templateSchema,
-    subject: z.array(templateSchema).max(10),
-    summary: templateSchema,
-    text: templateSchema,
-    facts: z
-      .array(z.object({ name: z.string().min(1).max(100), value: templateSchema }).strict())
-      .max(20),
-    links: z.array(z.enum(["runbook", "dashboard", "source"])),
-    labels: z.boolean(),
-  })
-  .partial()
-  .strict();
-
-const routeSchema = z
-  .object({
-    destination: idSchema,
-    format: idSchema.default("default"),
-    match: z
-      .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "a label name"), labelMatcherSchema)
-      .default({}),
-    severity: oneOrMore(z.enum(["critical", "warning", "info", "unknown"])).optional(),
-    instance: oneOrMore(idSchema).optional(),
-    channel: oneOrMore(idSchema).optional(),
-    resolved: z.boolean().default(true),
-    resent: z.boolean().default(false),
-  })
-  .strict();
-
-const notificationsSchema = z
-  .object({
-    formats: z.record(idSchema, formatSchema).default({}),
-    routes: z.array(routeSchema).default([]),
-  })
-  .strict();
 
 // The only module allowed to read process.env (enforced by Biome).
 const envSchema = z
@@ -205,6 +138,9 @@ const envSchema = z
     NOTIFICATION_DESTINATIONS: json(z.record(idSchema, destinationSchema)).optional(),
     // {"formats": {…}, "routes": […]}: which alerts go where, and how they read. Not secret.
     NOTIFICATIONS: json(notificationsSchema).optional(),
+    // The same as YAML in a file, e.g. a mounted ConfigMap, which the server rereads while it
+    // runs and the app edits (ADR 0031). Instead of NOTIFICATIONS.
+    NOTIFICATIONS_FILE: z.string().min(1).optional(),
     // Whether every client route needs a signed-in device (ADR 0028). false only while
     // moving a deployment to sign-in: requests without a token are served anonymously.
     AUTH_REQUIRED: z.stringbool().default(true),
@@ -216,18 +152,19 @@ const envSchema = z
     message: "IRM_API_URL and IRM_API_TOKEN go together",
     path: ["IRM_API_TOKEN"],
   })
+  .refine((env) => env.NOTIFICATIONS === undefined || env.NOTIFICATIONS_FILE === undefined, {
+    message: "NOTIFICATIONS or NOTIFICATIONS_FILE, not both",
+    path: ["NOTIFICATIONS_FILE"],
+  })
   .superRefine(
     ({ NOTIFICATIONS: notifications, NOTIFICATION_DESTINATIONS: destinations }, context) => {
-      for (const [index, { destination, format }] of (notifications?.routes ?? []).entries()) {
-        const path = ["NOTIFICATIONS", "routes", index];
-        if (destinations?.[destination] === undefined) {
-          const message = `no destination "${destination}" in NOTIFICATION_DESTINATIONS`;
-          context.addIssue({ code: "custom", path: [...path, "destination"], message });
-        }
-        if (format !== "default" && notifications?.formats[format] === undefined) {
-          const message = `no format "${format}" in formats`;
-          context.addIssue({ code: "custom", path: [...path, "format"], message });
-        }
+      const ids = new Set(Object.keys(destinations ?? {}));
+      for (const { path, message } of unknownReferences(
+        notifications,
+        ids,
+        "NOTIFICATION_DESTINATIONS",
+      )) {
+        context.addIssue({ code: "custom", path: ["NOTIFICATIONS", ...path], message });
       }
     },
   );
@@ -269,8 +206,10 @@ export interface Config {
     /** By id. The URLs are credentials. */
     readonly destinations: ReadonlyMap<string, z.output<typeof destinationSchema>>;
     /** By name; each field a format leaves out comes from the default. */
-    readonly formats: ReadonlyMap<string, z.output<typeof formatSchema>>;
-    readonly routes: readonly z.output<typeof routeSchema>[];
+    readonly formats: ReadonlyMap<string, Format>;
+    readonly routes: NotificationsDocument["routes"];
+    /** Where routes and formats are reread from while the server runs; null: they're fixed. */
+    readonly file: string | null;
   };
   /** Whether client routes need a signed-in device (ADR 0028). */
   readonly authRequired: boolean;
@@ -314,6 +253,7 @@ export function loadConfig(
       destinations: new Map(Object.entries(result.data.NOTIFICATION_DESTINATIONS ?? {})),
       formats: new Map(Object.entries(result.data.NOTIFICATIONS?.formats ?? {})),
       routes: result.data.NOTIFICATIONS?.routes ?? [],
+      file: result.data.NOTIFICATIONS_FILE ?? null,
     },
     authRequired: result.data.AUTH_REQUIRED,
     handlerTokens:

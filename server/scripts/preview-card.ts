@@ -4,15 +4,17 @@
 //
 //   pnpm --dir server run notify:preview                      the default format, a made-up firing alert
 //   pnpm --dir server run notify:preview --resolved           …resolved 42 minutes later
-//   pnpm --dir server run notify:preview --config notifications.json --format payments
+//   pnpm --dir server run notify:preview --config notifications.yaml --format payments
 //   pnpm --dir server run notify:preview --alert 1 payload.json   an Alertmanager webhook body, its 2nd alert
 //
-// --config takes the JSON you set as NOTIFICATIONS; only its formats are used.
+// --config takes the NOTIFICATIONS_FILE (YAML) or the JSON you set as NOTIFICATIONS; only its
+// formats are used.
 
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { parse } from "yaml";
 import { teamsCardOf } from "../src/clients/teams-card.ts";
-import { loadConfig } from "../src/config.ts";
+import { parseNotificationsFile } from "../src/config/notifications.ts";
 import { formatOf, messageOf } from "../src/domain/notification-message.ts";
 import { alertmanagerSource } from "../src/sources/alertmanager/index.ts";
 
@@ -38,16 +40,16 @@ if (alert === undefined) {
 }
 
 // The config's own validation, so a format that previews also loads.
-const formats =
-  values.config === undefined
-    ? new Map()
-    : loadConfig({
-        DATABASE_URL: "postgres://preview.invalid/none",
-        NOTIFICATIONS: JSON.stringify({
-          formats: (JSON.parse(readFileSync(values.config, "utf8")) as { formats?: unknown })
-            .formats,
-        }),
-      }).notifications.formats;
+const formats = values.config === undefined ? new Map() : formatsIn(values.config);
+
+function formatsIn(path: string) {
+  const { formats: only } = (parse(readFileSync(path, "utf8")) ?? {}) as { formats?: unknown };
+  const parsed = parseNotificationsFile(JSON.stringify({ formats: only }), new Set());
+  if (!parsed.ok) {
+    throw new Error(`Invalid formats in ${path}:\n${parsed.error}`);
+  }
+  return new Map(Object.entries(parsed.value.formats));
+}
 if (values.format !== "default" && !formats.has(values.format)) {
   throw new Error(
     `No format "${values.format}" in ${values.config ?? "the config (pass --config)"}`,

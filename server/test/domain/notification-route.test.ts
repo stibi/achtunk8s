@@ -63,6 +63,16 @@ describe("deliveriesFor", () => {
     expect(matches({ constructor: { present: true } })).toBe(false);
   });
 
+  it("skips a route turned off, so the next one for its destination decides", () => {
+    const routes = [
+      route({ destination: "a", format: "off", enabled: false }),
+      route({ destination: "a", format: "on", enabled: true }),
+      route({ destination: "b", enabled: false }),
+    ];
+
+    expect(deliveriesFor(routes, alert, "fired")).toEqual([{ destination: "a", format: "on" }]);
+  });
+
   it("posts resolves and resends only where the first matching route asks for them", () => {
     const routes = [
       route({ destination: "quiet", resolved: false }),

@@ -2,6 +2,8 @@ import type { FastifyInstance } from "fastify";
 import { onTestFinished } from "vitest";
 import type { AlertmanagerEndpoint } from "../src/clients/alertmanager.ts";
 import type { IrmEndpoint } from "../src/clients/irm.ts";
+import type { Database } from "../src/db/client.ts";
+import type { NotificationRoute } from "../src/domain/notification-route.ts";
 import { buildApp, type Services } from "../src/http/app.ts";
 import type { SignIn } from "../src/http/auth.ts";
 import type { EventStreamOptions } from "../src/http/events.ts";
@@ -95,11 +97,14 @@ export interface TestAppOptions {
    * other features make anonymous requests, as during the rollout.
    */
   readonly authRequired?: boolean;
+  /** The notification routes as they are at each ingest (ADR 0031); none by default. */
+  readonly routes?: () => readonly NotificationRoute[];
 }
 
 /** The real app on a fresh test database. */
 export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
   app: FastifyInstance;
+  db: Database;
   services: ReturnType<typeof servicesFor>;
   /** Signs people in: `signIn(app, identity)` in test/sign-in.ts. */
   identity: Identity;
@@ -127,6 +132,7 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
         ...(options.now === undefined ? {} : { now: options.now }),
         ...options.metricsOptions,
       }),
+      ...(options.routes === undefined ? {} : { routes: options.routes }),
     },
     options.now,
   );
@@ -144,6 +150,7 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
   onTestFinished(() => app.close());
   return {
     app,
+    db,
     services,
     identity,
     reconciler: reconcilerFor(db, alerts, changes, options.now),

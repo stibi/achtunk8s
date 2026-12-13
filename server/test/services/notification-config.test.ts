@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import type { NotificationRoute } from "../../src/domain/notification-route.ts";
+import {
+  type NotificationRouting,
+  notificationConfigFrom,
+} from "../../src/services/notification-config.ts";
+
+const route = (destination: string): NotificationRoute => ({
+  destination,
+  format: "default",
+  match: {},
+  resolved: true,
+  resent: false,
+});
+
+/** A file whose content the test sets; "missing" makes reading it fail. */
+function fakeFile(initial: string) {
+  let content: string | "missing" = initial;
+  return {
+    set: (text: string | "missing") => {
+      content = text;
+    },
+    read: async (path: string) => {
+      if (content === "missing") {
+        throw Object.assign(new Error(`ENOENT: ${path}`), { code: "ENOENT" });
+      }
+      return content;
+    },
+  };
+}
+
+// The real parser is tested in test/config; here a line is a route's destination, "bad" isn't.
+function parse(text: string) {
+  if (text.includes("bad")) {
+    return { ok: false as const, error: "routes.0.destination: bad" };
+  }
+  const routes = text.split("\n").filter(Boolean).map(route);
+  return { ok: true as const, value: { routes, formats: new Map() } };
+}
+
+const destinations = (config: { current: () => NotificationRouting }) =>
+  config.current().routes.map(({ destination }) => destination);
+
+describe("notificationConfigFrom (ADR 0031)", () => {
+  it("keeps the routing it was given when there is no file", async () => {
+    const fixed = { routes: [route("team")], formats: new Map() };
+    const config = notificationConfigFrom(null, fixed, { parse });
+
+    expect(await config.reload()).toBeNull();
+    expect(config.current()).toBe(fixed);
+  });
+
+  it("applies the file, and a change to it, but not the same content twice", async () => {
+    const file = fakeFile("a\nb");
+    const config = notificationConfigFrom(
+      "/etc/n.yaml",
+      { routes: [], formats: new Map() },
+      {
+        parse,
+        read: file.read,
+      },
+    );
+
+    expect(await config.reload()).toEqual({ status: "loaded", routes: 2, formats: 0 });
+    expect(destinations(config)).toEqual(["a", "b"]);
+    expect(await config.reload()).toBeNull();
+
+    file.set("c");
+    expect(await config.reload()).toEqual({ status: "loaded", routes: 1, formats: 0 });
+    expect(destinations(config)).toEqual(["c"]);
+  });
+
+  it("keeps the last good routing when the file turns invalid, and says so once", async () => {
+    const file = fakeFile("a");
+    const config = notificationConfigFrom(
+      "/etc/n.yaml",
+      { routes: [], formats: new Map() },
+      {
+        parse,
+        read: file.read,
+      },
+    );
+    await config.reload();
+
+    file.set("bad");
+    expect(await config.reload()).toEqual({
+      status: "invalid",
+      error: "routes.0.destination: bad",
+      keeping: "last",
+    });
+    expect(await config.reload()).toBeNull();
+    expect(destinations(config)).toEqual(["a"]);
+  });
+
+  it("sends nothing while the file is invalid from the start, instead of stopping", async () => {
+    const file = fakeFile("bad");
+    const fromEnv = { routes: [route("ignored")], formats: new Map() };
+    const config = notificationConfigFrom("/etc/n.yaml", fromEnv, { parse, read: file.read });
+
+    expect(await config.reload()).toMatchObject({ status: "invalid", keeping: "none" });
+    expect(destinations(config)).toEqual([]);
+
+    file.set("a");
+    expect(await config.reload()).toMatchObject({ status: "loaded" });
+    expect(destinations(config)).toEqual(["a"]);
+  });
+
+  it("reports a file it can't read once, and loads it again when it is back", async () => {
+    const file = fakeFile("a");
+    const config = notificationConfigFrom(
+      "/etc/n.yaml",
+      { routes: [], formats: new Map() },
+      {
+        parse,
+        read: file.read,
+      },
+    );
+    await config.reload();
+
+    file.set("missing");
+    expect(await config.reload()).toEqual({
+      status: "invalid",
+      error: "cannot read /etc/n.yaml: ENOENT",
+      keeping: "last",
+    });
+    expect(await config.reload()).toBeNull();
+    expect(destinations(config)).toEqual(["a"]);
+
+    file.set("a");
+    expect(await config.reload()).toMatchObject({ status: "loaded", routes: 1 });
+  });
+});

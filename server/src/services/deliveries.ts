@@ -17,7 +17,8 @@ type Destination = { readonly kind: "teams-webhook"; readonly url: string };
 
 interface Settings {
   readonly destinations: ReadonlyMap<string, Destination>;
-  readonly formats: ReadonlyMap<string, FormatOverrides>;
+  /** As they are now: the config may change while the server runs (ADR 0031). */
+  readonly formats: () => ReadonlyMap<string, FormatOverrides>;
 }
 
 /** What happened to one delivery in a sweep, for the log. Names no URL. */
@@ -74,7 +75,7 @@ export function deliveriesFrom(
       await finishDelivery(db, delivery.id, ending.status, ending.outcome, at);
       return ending;
     }
-    const body = await messageFor(db, settings.formats, delivery);
+    const body = await messageFor(db, settings.formats(), delivery);
     pace.posted(delivery.destination, at.getTime());
     return settle(db, delivery, await post(destination, body), now(), pace);
   }
@@ -169,7 +170,7 @@ async function settle(
 
 async function messageFor(
   db: Database,
-  formats: Settings["formats"],
+  formats: ReadonlyMap<string, FormatOverrides>,
   delivery: ClaimedDelivery,
 ): Promise<unknown> {
   // As nobody: a chat sees the shared state, not anyone's reminders (ADR 0028).

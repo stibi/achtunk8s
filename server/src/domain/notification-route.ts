@@ -15,6 +15,10 @@ type LabelMatcher =
 
 /** Which alerts go to a destination, in which format, and which of their events. */
 export interface NotificationRoute {
+  /** What the app shows for it (ADR 0031). */
+  readonly name?: string | undefined;
+  /** false: kept in the config, but never matches (ADR 0031). */
+  readonly enabled?: boolean | undefined;
   readonly destination: string;
   readonly format: string;
   readonly match: Readonly<Record<string, LabelMatcher>>;
@@ -66,6 +70,7 @@ export function deliveriesFor(
 
 function matches(route: NotificationRoute, alert: RoutedAlert): boolean {
   return (
+    route.enabled !== false &&
     oneOf(route.severity, alert.severity) &&
     oneOf(route.instance, alert.instance) &&
     oneOf(route.channel, alert.channel) &&

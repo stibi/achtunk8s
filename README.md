@@ -428,7 +428,11 @@ let anyone post to the channel, so set it from a secret:
 { "platform-team": { "kind": "teams-webhook", "url": "https://….environment.api.powerplatform.com/powerautomate/automations/direct/workflows/…" } }
 ```
 
-`NOTIFICATIONS` holds the routes and formats. It isn't secret, so a ConfigMap is fine:
+`NOTIFICATIONS` holds the routes and formats. It isn't secret, so a ConfigMap is fine. Or
+set `NOTIFICATIONS_FILE` to a file with the same document as YAML (JSON works too), such as
+a mounted ConfigMap key: the server rereads it every 10 seconds and applies a change without
+a restart. Mount the ConfigMap as a directory; a `subPath` mount never sees a change. Set
+one or the other, not both.
 
 ```json
 {
@@ -457,6 +461,9 @@ let anyone post to the channel, so set it from a secret:
     whole value) or `{"present": true|false}`.
   - `severity`, `instance` and `channel` match where the alert arrived in Achtung.
 - **Options.**
+  - `name`: what the route is for, shown in its place; a comment in the file doesn't
+    survive the app saving it later.
+  - `enabled: false`: keeps the route but never matches.
   - `resolved` (default true): also post the resolve.
   - `resent` (default false): also post Alertmanager's resend of an alert still firing
     after an hour.
@@ -473,7 +480,9 @@ let anyone post to the channel, so set it from a secret:
   set.
 
 **Validation.** An unknown destination, format or placeholder, or a bad regex, stops the
-server at start with the reason.
+server at start with the reason. In `NOTIFICATIONS_FILE` it never stops the server: at start
+the server runs without routes, after a change it keeps the last good ones, and either way
+it logs "notification routes invalid" with the reason.
 
 **Delivery**
 - **No lost cards.** Cards are queued in the database with the alert's event, so ingest
@@ -493,7 +502,7 @@ Microsoft Teams):
 ```bash
 pnpm --dir server run notify:preview                          # the default card, firing
 pnpm --dir server run notify:preview --resolved
-pnpm --dir server run notify:preview --config notifications.json --format payments payload.json
+pnpm --dir server run notify:preview --config notifications.yaml --format payments payload.json
 ```
 
 **Try it on a real channel:**
@@ -563,6 +572,7 @@ docker run -p 8080:8080 \
 | `IRM_API_URL`, `IRM_API_TOKEN` | Optional, together: the Grafana IRM heartbeat on Home tiles. |
 | `NOTIFICATION_DESTINATIONS` | Optional JSON: destination name → `{ "kind": "teams-webhook", "url" }`, a Teams Workflows webhook. The URL is a credential, so set it from a secret. |
 | `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
+| `NOTIFICATIONS_FILE` | Optional, instead of `NOTIFICATIONS`: a file with the same as YAML, e.g. a mounted ConfigMap, reread every 10 seconds. |
 | `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU and memory graphs in an alert about a pod, and the space graph in one about a filesystem or a PVC. Holds credentials, so set it from a secret. |
 | `AUTH_REQUIRED` | Default `true`: the app's API needs a signed-in device. `false` only while moving an existing server to sign-in: devices that aren't signed in are served too. |
 | `HANDLER_TOKENS` | Optional JSON: handler id → token. The plugins that may take alerts handed over to them ([protocol](docs/handover-protocol.md)). Without it no plugin can connect (with `AUTH_REQUIRED=false`, any program that reaches the server can). Set it from a secret. |
