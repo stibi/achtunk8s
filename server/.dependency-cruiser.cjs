@@ -103,10 +103,10 @@ module.exports = {
       name: "config-is-leaf",
       severity: "error",
       comment:
-        "src/config.ts only parses the environment. It must not import application code; " +
-        "pass config values into the modules that need them.",
-      from: { path: "^src/config\\.ts$" },
-      to: { path: "^src/", pathNot: "^src/config\\.ts$" },
+        "src/config.ts and src/config/ only parse the environment and config files. They must " +
+        "not import application code; pass config values into the modules that need them.",
+      from: { path: "^src/config(\\.ts$|/)" },
+      to: { path: "^src/", pathNot: "^src/config(\\.ts$|/)" },
     },
     {
       name: "main-is-composition-root",

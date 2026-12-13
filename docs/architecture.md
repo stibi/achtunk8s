@@ -42,7 +42,7 @@ layers above it.
 | Storage | `db/` | domain | Drizzle schema, migrations, repositories. Maps rows to domain types and back. |
 | Sources | `sources/` | domain, zod | One folder per source. Turns a raw webhook body into `IncomingAlert[]`. No I/O. |
 | Domain | `domain/` | nothing | Types and pure functions: alert model, severity, lifecycle rules. No libraries, no I/O. |
-| Config | `config.ts` | zod | The only place that reads `process.env`. |
+| Config | `config.ts`, `config/` | zod, yaml | `config.ts` is the only place that reads `process.env`. `config/notifications.ts` parses routes and formats, from `NOTIFICATIONS` or the file `NOTIFICATIONS_FILE` (ADR 0031). |
 
 Enforced by `dependency-cruiser` (`server/.dependency-cruiser.cjs`):
 - The domain is pure.
@@ -52,7 +52,7 @@ Enforced by `dependency-cruiser` (`server/.dependency-cruiser.cjs`):
 - Sources may use only the domain and zod.
 - Adapters never import each other.
 - Code outside an adapter imports it only through its `index.ts`.
-- `config.ts` is a leaf, and nothing imports `main.ts` or `admin.ts`.
+- `config.ts` and `config/` are leaves, and nothing imports `main.ts` or `admin.ts`.
 - No cycles and no orphan modules.
 - `src/` does not import dev dependencies.
 
@@ -479,7 +479,7 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   writes nothing to disk, so it runs with a read-only root filesystem.
 - Configuration comes from the environment (`src/config.ts`): `DATABASE_URL` (required),
   `HOST`, `PORT`, `LOG_LEVEL`, `ALERTMANAGERS`, `IRM_API_URL`, `IRM_API_TOKEN`, `METRICS`,
-  `NOTIFICATION_DESTINATIONS`, `NOTIFICATIONS`, `HANDLER_TOKENS`, `AUTH_REQUIRED` (default `true`; `false`
+  `NOTIFICATION_DESTINATIONS`, `NOTIFICATIONS`, `NOTIFICATIONS_FILE`, `HANDLER_TOKENS`, `AUTH_REQUIRED` (default `true`; `false`
   only while moving to sign-in, with a warning at startup, ADR 0028). With sign-in
   required and nobody enrolled, startup logs how to make the first invite. The
   standard libpq variables (`PGPASSWORD`, …) fill in what `DATABASE_URL` leaves out, so a
@@ -501,6 +501,12 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
 - `NOTIFICATIONS` is `{ "formats": {…}, "routes": […] }` (ADR 0030). It isn't secret and
   may come from a ConfigMap key. A route naming an unknown destination or format, a bad
   regex or an unknown placeholder fails the start.
+- `NOTIFICATIONS_FILE` names a file with the same document as YAML (or JSON), e.g. a
+  mounted ConfigMap key, instead of `NOTIFICATIONS` (ADR 0031). The server rereads it every
+  10 seconds and applies a change to events from then on, without a restart. An invalid
+  file never stops the server: at start it runs without routes, later it keeps the last
+  good config, and either way it logs why at error. A route may also have a `name` and
+  `enabled: false`, which keeps it in the file but never matches.
 - `HANDLER_TOKENS` is a JSON object of handler id → token (at least 16 characters),
   the plugins that may use the handler API (ADR 0023). Secrets, so set it from a secret.
   Without it no plugin can connect; only with `AUTH_REQUIRED=false` is the handler API

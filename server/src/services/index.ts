@@ -24,7 +24,8 @@ import { type Silences, silenceOccurrence, unsilenceOccurrence } from "./silence
 /**
  * Every use case bound to one database, the instances' Alertmanagers and metrics backends,
  * and Grafana IRM: what src/http needs to serve requests. Each change is published to `changes` (ADR 0019).
- * Ingest queues the chat notifications `routes` pick (ADR 0030); none by default.
+ * Ingest queues the chat notifications `routes` pick (ADR 0030), as they are at the time
+ * (ADR 0031); none by default.
  */
 export function servicesFor(
   db: Database,
@@ -34,7 +35,7 @@ export function servicesFor(
     readonly heartbeats: IrmHeartbeats;
     readonly changes: Changes;
     readonly metrics: Metrics;
-    readonly routes?: readonly NotificationRoute[];
+    readonly routes?: () => readonly NotificationRoute[];
   },
   now: () => Date = () => new Date(),
 ) {
@@ -58,7 +59,7 @@ export function servicesFor(
         : { ...detail, events: detail.events.map((event) => ({ ...event, actor: null })) };
     }),
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
-      changing("occurrences", ingestNotification(db, notification, monitors.routes)),
+      changing("occurrences", ingestNotification(db, notification, monitors.routes?.())),
     // Reads are as `viewer` sees them, changes record who made them (ADR 0028).
     listChannels: (viewer: Viewer) => listChannels(db, viewer),
     listChannelOccurrences: (

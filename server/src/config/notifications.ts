@@ -1,0 +1,145 @@
+import { parse } from "yaml";
+import { z } from "zod";
+
+// Routes and formats (ADR 0030), from NOTIFICATIONS or the file NOTIFICATIONS_FILE names
+// (ADR 0031). A leaf like config.ts: it parses text and imports no application code.
+
+export const idSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "lowercase letters, digits, -");
+const oneOrMore = <T extends z.ZodType>(item: T) =>
+  z.union([item, z.array(item).min(1)]).transform((value) => [value].flat() as z.output<T>[]);
+
+// A label's condition in a route: ADR 0027's value or list, or `not`, `regex`, `present`.
+const labelMatcherSchema = z.union([
+  oneOrMore(z.string()),
+  z.strictObject({ not: oneOrMore(z.string()) }),
+  z.strictObject({ regex: z.string().refine(isRegex, "not a valid regular expression") }),
+  z.strictObject({ present: z.boolean() }),
+]);
+
+function isRegex(pattern: string): boolean {
+  try {
+    return new RegExp(pattern, "u") instanceof RegExp;
+  } catch {
+    return false;
+  }
+}
+
+const placeholderReference =
+  /^(?:(?:labels|annotations)\.[A-Za-z_][A-Za-z0-9_]*|alert\.(?:title|summary|severity|instance|channel))$/;
+
+// Text with {{…}} placeholders, e.g. "{{labels.pod|labels.deployment}} is down".
+const templateSchema = z.string().max(500).refine(isTemplate, {
+  message:
+    "use {{labels.<name>}}, {{annotations.<name>}} or {{alert.<title|summary|severity|instance|channel>}}; a | b takes the first that is set",
+});
+
+function isTemplate(template: string): boolean {
+  const rest = template.replaceAll(/\{\{([^{}]*)\}\}/g, (whole, expression: string) =>
+    expression.split("|").every((choice) => placeholderReference.test(choice.trim())) ? "" : whole,
+  );
+  return !rest.includes("{{") && !rest.includes("}}");
+}
+
+// How a notification reads; a missing field comes from the built-in default (ADR 0030).
+const formatSchema = z
+  .object({
+    title: templateSchema,
+    subject: z.array(templateSchema).max(10),
+    summary: templateSchema,
+    text: templateSchema,
+    facts: z
+      .array(z.object({ name: z.string().min(1).max(100), value: templateSchema }).strict())
+      .max(20),
+    links: z.array(z.enum(["runbook", "dashboard", "source"])),
+    labels: z.boolean(),
+  })
+  .partial()
+  .strict();
+
+const routeSchema = z
+  .object({
+    // What the app shows for the route; a comment would not survive the app saving the file.
+    name: z.string().min(1).max(200).optional(),
+    // A route turned off stays in the file and never matches (ADR 0031).
+    enabled: z.boolean().default(true),
+    destination: idSchema,
+    format: idSchema.default("default"),
+    match: z
+      .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "a label name"), labelMatcherSchema)
+      .default({}),
+    severity: oneOrMore(z.enum(["critical", "warning", "info", "unknown"])).optional(),
+    instance: oneOrMore(idSchema).optional(),
+    channel: oneOrMore(idSchema).optional(),
+    resolved: z.boolean().default(true),
+    resent: z.boolean().default(false),
+  })
+  .strict();
+
+export const notificationsSchema = z
+  .object({
+    formats: z.record(idSchema, formatSchema).default({}),
+    routes: z.array(routeSchema).default([]),
+  })
+  .strict();
+
+export type NotificationsDocument = z.output<typeof notificationsSchema>;
+export type Format = z.output<typeof formatSchema>;
+
+/** A route naming a destination or format that doesn't exist: each with its path and why. */
+export function unknownReferences(
+  notifications: NotificationsDocument | undefined,
+  destinations: ReadonlySet<string>,
+  destinationsFrom: string,
+): { path: (string | number)[]; message: string }[] {
+  return (notifications?.routes ?? []).flatMap(({ destination, format }, index) => [
+    ...(destinations.has(destination)
+      ? []
+      : [
+          {
+            path: ["routes", index, "destination"],
+            message: `no destination "${destination}" in ${destinationsFrom}`,
+          },
+        ]),
+    ...(format === "default" || notifications?.formats[format] !== undefined
+      ? []
+      : [{ path: ["routes", index, "format"], message: `no format "${format}" in formats` }]),
+  ]);
+}
+
+/** Larger than any real routing; refused before parsing so a stray file can't eat memory. */
+const maxFileBytes = 1024 * 1024;
+
+/**
+ * The routes and formats in `text`, YAML (or JSON, which is YAML), checked as at start:
+ * every route's destination is one of `destinations` and its format exists. Otherwise
+ * why not, with the field. The text holds no secrets, so the reason may quote it.
+ */
+export function parseNotificationsFile(
+  text: string,
+  destinations: ReadonlySet<string>,
+): { ok: true; value: NotificationsDocument } | { ok: false; error: string } {
+  if (Buffer.byteLength(text) > maxFileBytes) {
+    return { ok: false, error: `larger than ${maxFileBytes} bytes` };
+  }
+  let document: unknown;
+  try {
+    // An empty file is no routes, not an error.
+    document = parse(text, { maxAliasCount: 100 }) ?? {};
+  } catch (error) {
+    return { ok: false, error: `not valid YAML: ${(error as Error).message}` };
+  }
+  const result = notificationsSchema.safeParse(document);
+  if (!result.success) {
+    return { ok: false, error: z.prettifyError(result.error) };
+  }
+  const unknown = unknownReferences(result.data, destinations, "NOTIFICATION_DESTINATIONS");
+  if (unknown.length > 0) {
+    return {
+      ok: false,
+      error: unknown.map(({ path, message }) => `${message} (at ${path.join(".")})`).join("\n"),
+    };
+  }
+  return { ok: true, value: result.data };
+}

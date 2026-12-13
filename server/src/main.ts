@@ -1,3 +1,4 @@
+import { parseNotificationsFile } from "./config/notifications.ts";
 import { loadConfig } from "./config.ts";
 import { openDatabase, ping } from "./db/client.ts";
 import { migrateDatabase } from "./db/migrate.ts";
@@ -9,6 +10,7 @@ import { identityFor } from "./services/identity.ts";
 import { servicesFor } from "./services/index.ts";
 import { irmHeartbeatsFrom } from "./services/irm-heartbeats.ts";
 import { metricsFrom } from "./services/metrics.ts";
+import { notificationConfigFrom } from "./services/notification-config.ts";
 import { reconcilerFor } from "./services/reconcile.ts";
 import { silencesFrom } from "./services/silences.ts";
 import { alertmanagerSource } from "./sources/alertmanager/index.ts";
@@ -44,7 +46,21 @@ const metrics = metricsFrom(config.metrics, {
     app.log.warn({ instance, err: error }, "could not read metrics"),
 });
 const changes = changesFeed();
-const { routes, destinations, formats } = config.notifications;
+const { destinations, file: notificationsFile } = config.notifications;
+// Routes and formats: fixed from NOTIFICATIONS, or reread from NOTIFICATIONS_FILE (ADR 0031).
+const destinationIds = new Set(destinations.keys());
+const notificationConfig = notificationConfigFrom(notificationsFile, config.notifications, {
+  parse: (text) => {
+    const parsed = parseNotificationsFile(text, destinationIds);
+    return parsed.ok
+      ? {
+          ok: true,
+          value: { ...parsed.value, formats: new Map(Object.entries(parsed.value.formats)) },
+        }
+      : parsed;
+  },
+});
+const routes = () => notificationConfig.current().routes;
 const services = servicesFor(db, { silences, alerts, heartbeats, changes, metrics, routes });
 const identity = identityFor(db);
 const app = buildApp({
@@ -121,7 +137,10 @@ const reminding = repeat(
 
 // Posts the queued chat notifications (ADR 0030), within a few seconds of their event.
 // Logged by destination id; a URL is a credential and never appears.
-const deliveries = deliveriesFrom(db, { destinations, formats });
+const deliveries = deliveriesFrom(db, {
+  destinations,
+  formats: () => notificationConfig.current().formats,
+});
 const deliverEveryMs = 5_000;
 const delivering = repeat(
   deliverEveryMs,
@@ -139,6 +158,32 @@ const delivering = repeat(
   "could not send notifications",
 );
 
+// Applies a change to NOTIFICATIONS_FILE, e.g. a ConfigMap the kubelet updated (ADR 0031).
+// Read and compared by content: the kubelet swaps a symlink, which file watchers miss.
+async function reloadNotifications(): Promise<void> {
+  const result = await notificationConfig.reload();
+  if (result?.status === "loaded") {
+    const { routes: routeCount, formats: formatCount } = result;
+    app.log.info(
+      { file: notificationsFile, routes: routeCount, formats: formatCount },
+      "notification routes loaded",
+    );
+  } else if (result?.status === "invalid") {
+    app.log.error(
+      { file: notificationsFile, reason: result.error },
+      result.keeping === "last"
+        ? "notification routes invalid, keeping the last good ones"
+        : "notification routes invalid, sending no notifications until they are fixed",
+    );
+  }
+}
+const reloadNotificationsEveryMs = 10_000;
+const reloadingNotifications = repeat(
+  reloadNotificationsEveryMs,
+  reloadNotifications,
+  "could not reload notification routes",
+);
+
 // Records the handovers the clock ended and forgets handlers long gone (ADR 0022).
 const sweepEveryMs = 60_000;
 const sweeping = repeat(
@@ -152,7 +197,13 @@ pool.on("error", (error) => app.log.error({ err: error }, "database connection f
 
 async function shutdown(signal: NodeJS.Signals): Promise<void> {
   app.log.info({ signal }, "shutting down");
-  await Promise.all([reconciling.stop(), reminding.stop(), delivering.stop(), sweeping.stop()]);
+  await Promise.all([
+    reconciling.stop(),
+    reminding.stop(),
+    delivering.stop(),
+    sweeping.stop(),
+    reloadingNotifications.stop(),
+  ]);
   await app.close();
   await pool.end();
 }
@@ -171,6 +222,8 @@ if (!config.authRequired) {
     "Nobody can sign in yet. Make the first invite code in the server's container: node src/admin.ts invite",
   );
 }
+// Before the first notification arrives, so it is routed by the file.
+await reloadNotifications();
 await app.listen({ host: config.host, port: config.port });
 reconciling.start(reconcileEveryMs);
 // At once: what came due while the server was down resurfaces now.
@@ -178,3 +231,4 @@ reminding.start(0);
 // At once too: what was queued before a restart goes out now.
 delivering.start(0);
 sweeping.start(sweepEveryMs);
+reloadingNotifications.start(reloadNotificationsEveryMs);

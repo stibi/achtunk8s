@@ -44,7 +44,7 @@ async function setUp(routes: readonly NotificationRoute[] = [everything], timeou
         ["team", { kind: "teams-webhook", url: teams.url }],
         ["other", { kind: "teams-webhook", url: teams.url }],
       ]),
-      formats: new Map(),
+      formats: () => new Map(),
     },
     {
       now: () => clock,
