@@ -49,6 +49,9 @@ inbox ([below](#teams-notifications)).
 - **The pod's CPU and memory beside the alert.** An alert about a pod shows graphs of its
   CPU and memory per container, with requests, limits and OOM kills, over the last 3 hours
   (or around a resolved alert), read from your Prometheus, Mimir, Thanos or VictoriaMetrics.
+- **How full the disk is, and since when.** An alert about a node's filesystem or a PVC
+  shows its used space against its size over the last day, and, when it fills steadily, an
+  estimate of when it is full.
 - **Who did it.** Everyone signs in, and an alert's history names who silenced it, ended
   its silence or set a reminder.
 - **Resends resurface.** An alert still firing after an hour comes back as *resent*,
@@ -371,6 +374,33 @@ For a Mimir or Thanos that holds many clusters, `matchers` adds e.g. `{"cluster"
 to every query, and `headers` sends e.g. `X-Scope-OrgID`. The server needs network access
 to that API. [ADR 0026](docs/adr/0026-metrics-of-the-alerted-resource.md) (proposed).
 
+## The alerted disk's space
+
+![An alert about a node's filesystem filling up, with a graph of its used space over the last day climbing steadily toward its size, "85% used · 27.8 GiB free · Full in about 13 hours at this rate" under the title](docs/media/disk-space.png)
+
+An alert about a disk shows how full it is over the last day (a resolved one from 20 hours
+before it to 4 after): the used space as the filled area, the disk's size as a line, the
+share used and what is free under the title, and in the hover. Disks fill over hours and
+days, so a day shows the cleanup jobs and log rotations the alert sits in. Which disk is
+read from the alert's labels, not its name, so your own rules get the graph too when they
+keep the labels of the series they're about:
+
+- **A node's filesystem** (node_exporter's `node_filesystem_size_bytes` and
+  `_avail_bytes`): the alert needs `instance` (or `node`), `device` and `mountpoint`, as
+  the node-mixin's `NodeFilesystemSpaceFillingUp` and `NodeFilesystemAlmostOutOfSpace`
+  have. An alert aggregated to fewer labels names no one filesystem and gets no graph.
+- **A PVC** (the kubelet's `kubelet_volume_stats_capacity_bytes` and `_available_bytes`):
+  `namespace` and `persistentvolumeclaim`, as the kubernetes-mixin's
+  `KubePersistentVolumeFillingUp` has. The kubelet reports a volume only while a pod
+  mounts it.
+
+Free means available to a normal process, which is what those alerts measure. While the
+alert fires and the used space has risen steadily for the last 6 hours, the card says when
+it would be full at that rate ("Full in about 13 hours at this rate"); after a cleanup, in a
+sawtooth, or beyond a week it says nothing rather than guess. Alerts about inodes
+(`…FilesFillingUp`, `…AlmostOutOfFiles`, `…InodesFillingUp`, or any name with "inode")
+get no graph: a graph of bytes would mislead there.
+
 ## Teams notifications
 
 > Proof of concept ([ADR 0030](docs/adr/0030-teams-notifications.md), proposed). No image
@@ -490,8 +520,9 @@ pnpm --dir server run notify:preview --config notifications.json --format paymen
 
 ## Roadmap
 
-- **More graphs of the alerted resource** (planned): a node's, a deployment's pods, and a
-  time span to choose. The pod's CPU and memory above are the first.
+- **More graphs of the alerted resource** (planned): a node's, a deployment's pods, a
+  disk's inodes, and a time span to choose. The pod's CPU and memory and a disk's space
+  above are the first.
 - **Dead man's switch** (planned). A witness outside the cluster the inbox runs in, which
   alerts when expected heartbeats *stop*: silence otherwise looks like health. The
   inbox would send a deep heartbeat (each Watchdog seen, time of the last ingest) and show
@@ -532,7 +563,7 @@ docker run -p 8080:8080 \
 | `IRM_API_URL`, `IRM_API_TOKEN` | Optional, together: the Grafana IRM heartbeat on Home tiles. |
 | `NOTIFICATION_DESTINATIONS` | Optional JSON: destination name → `{ "kind": "teams-webhook", "url" }`, a Teams Workflows webhook. The URL is a credential, so set it from a secret. |
 | `NOTIFICATIONS` | Optional JSON: `{ "formats", "routes" }`, which alerts are posted where and how they read ([Teams notifications](#teams-notifications)). |
-| `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU and memory graphs in an alert about a pod. Holds credentials, so set it from a secret. |
+| `METRICS` | Optional JSON: instance name → `{ "url", "username", "password", "bearerToken", "headers", "matchers" }`, a Prometheus-compatible query API. Enables the CPU and memory graphs in an alert about a pod, and the space graph in one about a filesystem or a PVC. Holds credentials, so set it from a secret. |
 | `AUTH_REQUIRED` | Default `true`: the app's API needs a signed-in device. `false` only while moving an existing server to sign-in: devices that aren't signed in are served too. |
 | `HANDLER_TOKENS` | Optional JSON: handler id → token. The plugins that may take alerts handed over to them ([protocol](docs/handover-protocol.md)). Without it no plugin can connect (with `AUTH_REQUIRED=false`, any program that reaches the server can). Set it from a secret. |
 | `HOST`, `PORT`, `LOG_LEVEL` | Defaults `0.0.0.0`, `8080`. |

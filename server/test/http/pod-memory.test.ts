@@ -54,6 +54,7 @@ describe("GET /api/occurrences/{id}/metrics/pod-memory", () => {
         { name: "api", role: "oom-kill", points: [{ at: at(3), value: 1 }] },
       ],
       truncated: false,
+      fullAt: null,
     });
     expect(stub.requests).toHaveLength(4);
   });

@@ -266,20 +266,27 @@ The identity below is a contract that features build on
     reads as nobody.
   - `GET /api/occurrences/{id}/metrics/{panel}` ([ADR 0026](adr/0026-metrics-of-the-alerted-resource.md),
     proposed): a graph of what the alert is about, from its instance's metrics backend
-    (`METRICS`). `panel` is one of a fixed set, `pod-cpu` and `pod-memory`; the occurrence's detail
-    lists the ones it has as `metricPanels` (strings, so an older client skips new ones).
-    `domain/metrics.ts` holds the panels: which labels each needs (`podOf`: `namespace`
-    and `pod`), its queries, built from the labels with escaped equality matchers plus the
-    instance's configured `matchers`, and the window (`metricWindowOf`: a firing alert's
-    last 3 hours; a resolved one from 2½ hours before to 30 minutes after, 3 hours to a
-    day; at most 240 points). `clients/prometheus.ts` runs each query
+    (`METRICS`). `panel` is one of a fixed set, `pod-cpu`, `pod-memory`, `filesystem-space` and
+    `pvc-space`; the occurrence's detail lists the ones it has as `metricPanels` (strings, so
+    an older client skips new ones). `domain/metrics.ts` holds the panels: which labels each
+    needs (`podOf`: `namespace` and `pod`; `domain/disk.ts`' `filesystemOf`: `instance` or
+    `node`, `device` and `mountpoint`, and `claimOf`: `namespace` and
+    `persistentvolumeclaim`, neither for an alert about inodes), its queries, built from the
+    labels with escaped equality matchers plus the instance's configured `matchers`, and the
+    window (`metricWindowOf`: a firing alert's last 3 hours; a resolved one from 2½ hours
+    before to 30 minutes after, 3 hours to a day; a disk's 8 times as long, at most a week;
+    at most 240 points). `clients/prometheus.ts` runs each query
     (`/api/v1/query_range`, 10 s timeout, at most 200 series); `services/metrics.ts`
     reuses an answer for 30 seconds per query and window through `cachedRead`, at most 200
     of them. `pod-cpu` is each container's CPU rate with its requests and limits, the 10
     busiest containers; `pod-memory` (built by the same `podPanel`) their memory working
     set, requests and limits, and `oom-kill` series: the steps in which kube-state-metrics
-    saw a container restart while its last termination was `OOMKilled`. 404 for an occurrence without that panel, 502 when the backend
-    fails, with a reason that names no host.
+    saw a container restart while its last termination was `OOMKilled`. `filesystem-space`
+    and `pvc-space` (a `diskPanel`) are a disk's used space (size less available) and its
+    size (`capacity`), from node_exporter and the kubelet, and `fullAt`, the server's
+    estimate of when it is full (`fullAtOf`: a line through the last 6 hours, only while
+    firing and when it rises steadily, within a week). 404 for an occurrence without that
+    panel, 502 when the backend fails, with a reason that names no host.
   - `POST /api/alertmanagers/{instance}/silences` with `{ "fingerprints": [...],
     "durationSeconds": ... }`: silences each of the Alertmanager's alerts, found by
     fingerprint in a fresh read, with its own exact silence, also alerts that aren't in
@@ -604,7 +611,7 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   A reminder set or cancelled on another Mac doesn't move `lastEventAt`, so, like a
   silence's end, it shows here on the next refresh only for alerts on the newest page,
   which every refresh re-reads; for older ones, when their list is loaded again.
-- The alerted pod's CPU and memory (ADR 0026, proposed). For the panels the detail lists in
+- The alerted pod's CPU and memory, or its disk's space (ADR 0026, proposed). For the panels the detail lists in
   `metricPanels`, the detail pane shows `AlertGraphs` under the summary and the actions: one
   card per panel (`MetricGraphCard`, with the Swift Charts plot in `MetricChart`), side by
   side when each gets 340 points (`GraphRow`, a `Layout`, as tall as the tallest so the
@@ -614,7 +621,11 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   `container` label) or of the only one as quiet dashed lines, the alert's firing span
   shaded in its severity's colour with "Fired" and "Resolved" marked, and "No data after …"
   where the samples stop well before the window's end (a pod gone); memory crosses each OOM
-  kill where the container's samples stopped before the restart the server saw. CPU reads
+  kill where the container's samples stopped before the restart the server saw. A disk's
+  card (`filesystem-space`, `pvc-space`) shows its used space the same way against its size
+  as a plain line, the last point's share used and what is free under the title, with the
+  server's estimate of when it is full if it gave one, and its hover adds the share and
+  what is free (`DiskUse`, `FullEstimate`). CPU reads
   in millicores below a core and cores above, memory in binary units with ticks a power of
   two apart (`MetricGraph.Unit`); time ticks fall on round times. Hovering either graph
   shows a crosshair with each container's value, and the OOM kills there, in both;

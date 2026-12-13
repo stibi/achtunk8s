@@ -69,7 +69,7 @@ export function metricsFrom(
       backends.has(occurrence.instance) ? panelsFor(occurrence.labels) : [],
     async graphOf(occurrence, panel) {
       const backend = backends.get(occurrence.instance);
-      const window = metricWindowOf(occurrence, now());
+      const window = metricWindowOf(occurrence, now(), panel);
       const queries =
         backend === undefined
           ? null
@@ -77,7 +77,8 @@ export function metricsFrom(
       if (backend === undefined || queries === null) {
         return null;
       }
-      const key = JSON.stringify([occurrence.instance, panel, queries, window]);
+      // The status too: a firing alert's disk has an estimate, a resolved one's not.
+      const key = JSON.stringify([occurrence.instance, panel, queries, window, occurrence.status]);
       const read = async () => {
         const answers = await Promise.all(
           queries.map(async (query) =>
@@ -90,7 +91,7 @@ export function metricsFrom(
             ),
           ),
         );
-        return graphOf(panel, window, answers.flat());
+        return graphOf(panel, window, answers.flat(), occurrence.status === "firing");
       };
       // The same window's last answer, if one was read, is still right when a read fails.
       const reading = await cachedFor(key, read, occurrence.instance).read();

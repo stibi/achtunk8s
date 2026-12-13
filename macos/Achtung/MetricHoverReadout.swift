@@ -3,18 +3,23 @@ import Charts
 import SwiftUI
 
 /// The hover's box: the time, then each container's value in its colour, and the
-/// containers OOM-killed there.
+/// containers OOM-killed there; for a disk, its used space with the share used, and what is
+/// free.
 struct MetricHoverReadout: View {
     let date: Date
+    /// True when the window spans days, so the time needs its day.
+    let withDay: Bool
     let values: [(name: String, value: Double)]
     let kills: [String]
     /// Every container in order, for the colours.
     let names: [String]
     let unit: MetricGraph.Unit
+    /// A disk's size there; nil for a pod.
+    let capacity: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(date.formatted(date: .omitted, time: .shortened))
+            Text(date.formatted(date: withDay ? .abbreviated : .omitted, time: .shortened))
                 .font(.caption.weight(.semibold))
             if values.isEmpty {
                 Text("No data")
@@ -25,10 +30,19 @@ struct MetricHoverReadout: View {
                     Circle()
                         .fill(ContainerPalette.color(names.firstIndex(of: value.name) ?? 0))
                         .frame(width: 6, height: 6)
-                    Text(value.name)
+                    Text(capacity == nil ? value.name : "Used")
                     Spacer(minLength: 10)
-                    Text(unit.value(value.value))
+                    Text(usedText(value.value))
                         .monospacedDigit()
+                }
+                if let capacity {
+                    HStack(spacing: 6) {
+                        Color.clear.frame(width: 6, height: 6)
+                        Text("Free")
+                        Spacer(minLength: 10)
+                        Text(unit.value(DiskUse(used: value.value, size: capacity).free))
+                            .monospacedDigit()
+                    }
                 }
             }
             ForEach(kills, id: \.self) { name in
@@ -45,6 +59,13 @@ struct MetricHoverReadout: View {
         .fixedSize()
         .background(.regularMaterial, in: .rect(cornerRadius: 8))
         .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5) }
+    }
+
+    /// The value, and for a disk the share of its size: "86 GiB · 86%".
+    private func usedText(_ value: Double) -> String {
+        guard let capacity else { return unit.value(value) }
+        let percent = Int((DiskUse(used: value, size: capacity).fraction * 100).rounded(.down))
+        return "\(unit.value(value)) · \(percent)%"
     }
 }
 

@@ -63,6 +63,7 @@ describe("metricWindowOf", () => {
     const window = metricWindowOf(
       { status: "firing", endsAt: null, startsAt: new Date("2026-10-13T11:00:00Z") },
       now,
+      "pod-cpu",
     );
 
     expect(window).toEqual({
@@ -80,6 +81,7 @@ describe("metricWindowOf", () => {
         endsAt: new Date("2026-10-12T09:00:00Z"),
       },
       now,
+      "pod-cpu",
     );
 
     expect(window).toEqual({
@@ -97,6 +99,7 @@ describe("metricWindowOf", () => {
         endsAt: new Date("2026-10-13T11:59:00Z"),
       },
       now,
+      "pod-cpu",
     );
 
     expect(window.end).toEqual(new Date("2026-10-13T12:00:00Z"));
@@ -111,6 +114,7 @@ describe("metricWindowOf", () => {
         endsAt: new Date("2026-10-12T00:00:00Z"),
       },
       now,
+      "pod-cpu",
     );
 
     expect(window).toEqual({
@@ -228,14 +232,19 @@ describe("graphOf", () => {
   });
 
   it("orders series by name, then usage, request and limit, and drops those without usage", () => {
-    const graph = graphOf("pod-cpu", window, [
-      series("sidecar", "usage", 0.01),
-      series("api", "limit", 1),
-      series("api", "usage", 0.5, 0.7),
-      series("api", "request", 0.25),
-      series("gone", "request", 0.1),
-      series("idle", "usage"),
-    ]);
+    const graph = graphOf(
+      "pod-cpu",
+      window,
+      [
+        series("sidecar", "usage", 0.01),
+        series("api", "limit", 1),
+        series("api", "usage", 0.5, 0.7),
+        series("api", "request", 0.25),
+        series("gone", "request", 0.1),
+        series("idle", "usage"),
+      ],
+      true,
+    );
 
     expect(graph.series.map((one) => `${one.name}/${one.role}`)).toEqual([
       "api/usage",
@@ -243,16 +252,27 @@ describe("graphOf", () => {
       "api/limit",
       "sidecar/usage",
     ]);
-    expect(graph).toMatchObject({ panel: "pod-cpu", unit: "cores", window, truncated: false });
+    expect(graph).toMatchObject({
+      panel: "pod-cpu",
+      unit: "cores",
+      window,
+      truncated: false,
+      fullAt: null,
+    });
   });
 
   it("keeps a container's OOM kills after its limit, in bytes for pod-memory", () => {
-    const graph = graphOf("pod-memory", window, [
-      series("api", "oom-kill", 1),
-      series("api", "limit", 512),
-      series("api", "usage", 500),
-      series("gone", "oom-kill", 1),
-    ]);
+    const graph = graphOf(
+      "pod-memory",
+      window,
+      [
+        series("api", "oom-kill", 1),
+        series("api", "limit", 512),
+        series("api", "usage", 500),
+        series("gone", "oom-kill", 1),
+      ],
+      true,
+    );
 
     expect(graph.series.map((one) => `${one.name}/${one.role}`)).toEqual([
       "api/usage",
@@ -267,7 +287,7 @@ describe("graphOf", () => {
       series(`c${String(index).padStart(2, "0")}`, "usage", index),
     );
 
-    const graph = graphOf("pod-cpu", window, many);
+    const graph = graphOf("pod-cpu", window, many, true);
 
     expect(graph.truncated).toBe(true);
     expect(graph.series).toHaveLength(maxNamedSeries);

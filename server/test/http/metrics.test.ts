@@ -93,6 +93,7 @@ describe("GET /api/occurrences/{id}/metrics/pod-cpu", () => {
         },
       ],
       truncated: false,
+      fullAt: null,
     });
     expect(stub.requests.map((request) => request.path)).toEqual(
       Array(3).fill("/prometheus/api/v1/query_range"),

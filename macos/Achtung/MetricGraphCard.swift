@@ -2,9 +2,11 @@ import AchtungAPI
 import AchtungDomain
 import SwiftUI
 
-/// One graph of the alert's pod, per container, in a card: its title, the pod and the
-/// window, the legend, and the plot, with the alert's span shaded, the container's request
-/// and limit as dashed lines, and where the samples stop when the pod is gone. The plot
+/// One graph of the alert's pod, per container, or of its disk, in a card: its title, what
+/// it is of and the window, the legend, and the plot, with the alert's span shaded, the
+/// container's request and limit as dashed lines (a disk's size as a line, its use and when
+/// it is full at this rate under the title), and where the samples stop when the pod is
+/// gone. The plot
 /// keeps its height whether it's loading, empty, failed or drawn, and stays at the card's
 /// bottom, so cards side by side have their plots level whatever their legends.
 struct MetricGraphCard: View {
@@ -54,6 +56,8 @@ extension MetricPanel {
         switch self {
         case .podCPU: "CPU"
         case .podMemory: "Memory"
+        case .filesystemSpace: "Disk space"
+        case .pvcSpace: "Volume space"
         }
     }
 
@@ -61,6 +65,22 @@ extension MetricPanel {
         switch self {
         case .podCPU: "cpu"
         case .podMemory: "memorychip"
+        case .filesystemSpace: "internaldrive"
+        case .pvcSpace: "externaldrive"
+        }
+    }
+
+    /// What the graph is of, from the alert's labels the server read it by: the pod, the
+    /// filesystem on its host, or the claim in its namespace.
+    func subject(of labels: [String: String]) -> String {
+        switch self {
+        case .podCPU, .podMemory:
+            return labels["pod"] ?? "Pod"
+        case .filesystemSpace:
+            let host = labels["node"] ?? labels["instance"] ?? ""
+            return "\(labels["mountpoint"] ?? "") on \(host)"
+        case .pvcSpace:
+            return "\(labels["namespace"] ?? "")/\(labels["persistentvolumeclaim"] ?? "")"
         }
     }
 
@@ -68,12 +88,14 @@ extension MetricPanel {
         switch self {
         case .podCPU: "No CPU data for this pod in this window"
         case .podMemory: "No memory data for this pod in this window"
+        case .filesystemSpace: "No data for this filesystem in this window"
+        case .pvcSpace: "No data for this volume in this window"
         }
     }
 }
 
-/// The panel's title, the pod and the window on the left, the legend on the right; the
-/// legend wraps below when the card is narrow.
+/// The panel's title, what it is of and the window on the left, a disk's use under them,
+/// the legend on the right; the legend wraps below when the card is narrow.
 private struct GraphHeader: View {
     let occurrence: Occurrence
     let panel: MetricPanel
@@ -113,22 +135,28 @@ private struct GraphHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
+            if let graph, let use = graph.lastDiskUse {
+                DiskUseLine(use: use, fullAt: graph.fullAt)
+            }
         }
     }
 
     private var subtitle: String {
-        let pod = occurrence.alert.labels["pod"] ?? "Pod"
-        guard let graph else { return pod }
+        let subject = panel.subject(of: occurrence.alert.labels)
+        guard let graph else { return subject }
         if occurrence.alert.isFiring {
-            return "\(pod) · last 3 hours"
+            return "\(subject) · \(graph.lastSpan)"
         }
-        return "\(pod) · \(timeOrDate(graph.start)) – \(timeOrDate(graph.end))"
+        return "\(subject) · \(timeOrDate(graph.start)) – \(timeOrDate(graph.end))"
     }
 
     @ViewBuilder private var legend: some View {
         if let graph, !graph.isEmpty {
             let references = graph.references(alertContainer: occurrence.alert.labels["container"])
             FlowLayout(spacing: 12) {
+                if graph.capacity != nil {
+                    LegendItem(name: "Used", color: ContainerPalette.color(0), dash: nil)
+                }
                 // A single container's name is in the subtitle's pod already.
                 if graph.usage.count > 1 {
                     ForEach(Array(graph.usage.enumerated()), id: \.element.name) { index, series in
@@ -138,7 +166,7 @@ private struct GraphHeader: View {
                 }
                 ForEach(references, id: \.role) { series in
                     LegendItem(
-                        name: "\(series.role == .request ? "Request" : "Limit") "
+                        name: "\(series.role.referenceName) "
                             + graph.unit.value(series.points.last?.value ?? 0),
                         color: .secondary, dash: series.role.dash)
                 }
@@ -162,6 +190,30 @@ private struct GraphHeader: View {
             }
             .font(.caption)
         }
+    }
+}
+
+/// A disk's use at its last point, and when it is full at this rate if the server could
+/// say: the estimate in the primary colour, as it is what the alert is about.
+private struct DiskUseLine: View {
+    let use: DiskUse
+    let fullAt: Date?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(use.summary)
+                .foregroundStyle(.secondary)
+            if let fullAt {
+                Text(" · ")
+                    .foregroundStyle(.secondary)
+                Text(FullEstimate.text(fullAt: fullAt, now: .now))
+                    .foregroundStyle(.primary)
+                    .help("An estimate from the last 6 hours: \(timeOrDate(fullAt))")
+            }
+        }
+        .font(.callout)
+        .monospacedDigit()
+        .lineLimit(1)
     }
 }
 
@@ -216,12 +268,23 @@ enum ContainerPalette {
 }
 
 extension MetricGraph.Role {
-    /// Requests dotted, limits dashed: both quiet next to the usage.
+    /// Requests dotted, limits dashed: both quiet next to the usage. A disk's size is a
+    /// plain line: its hard end.
     var dash: [CGFloat]? {
         switch self {
-        case .usage, .oomKill: nil
+        case .usage, .capacity, .oomKill: nil
         case .request: [2, 3]
         case .limit: [6, 3]
+        }
+    }
+
+    /// A reference line's name in the legend.
+    fileprivate var referenceName: String {
+        switch self {
+        case .request: "Request"
+        case .limit: "Limit"
+        case .capacity: "Size"
+        case .usage, .oomKill: ""
         }
     }
 }
