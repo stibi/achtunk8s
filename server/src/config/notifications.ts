@@ -1,4 +1,4 @@
-import { parse } from "yaml";
+import { parse, YAMLError } from "yaml";
 import { z } from "zod";
 
 // Routes and formats (ADR 0030), from NOTIFICATIONS or the file NOTIFICATIONS_FILE names
@@ -114,7 +114,8 @@ const maxFileBytes = 1024 * 1024;
 /**
  * The routes and formats in `text`, YAML (or JSON, which is YAML), checked as at start:
  * every route's destination is one of `destinations` and its format exists. Otherwise
- * why not, with the field. The text holds no secrets, so the reason may quote it.
+ * why not, with the field. The reason reaches every signed-in client (ADR 0031), so a YAML
+ * error names its line and column but never quotes the file, which could hold a pasted URL.
  */
 export function parseNotificationsFile(
   text: string,
@@ -128,7 +129,7 @@ export function parseNotificationsFile(
     // An empty file is no routes, not an error.
     document = parse(text, { maxAliasCount: 100 }) ?? {};
   } catch (error) {
-    return { ok: false, error: `not valid YAML: ${(error as Error).message}` };
+    return { ok: false, error: `not valid YAML: ${yamlProblem(error)}` };
   }
   const result = notificationsSchema.safeParse(document);
   if (!result.success) {
@@ -142,4 +143,14 @@ export function parseNotificationsFile(
     };
   }
   return { ok: true, value: result.data };
+}
+
+/** A YAML parse error as its code and position, without the excerpt of the file. */
+function yamlProblem(error: unknown): string {
+  if (error instanceof YAMLError) {
+    const at = error.linePos?.[0];
+    return at === undefined ? error.code : `${error.code} at line ${at.line}, column ${at.col}`;
+  }
+  // The rest are yaml's fixed messages, such as too many aliases.
+  return error instanceof Error ? error.message : "unreadable";
 }

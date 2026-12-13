@@ -40,6 +40,7 @@ import type {
   OccurrencePage,
 } from "../services/inbox.ts";
 import type { OccurrenceGraphResult } from "../services/metrics.ts";
+import type { NotificationServices } from "../services/notifications.ts";
 import type { ReminderResult } from "../services/reminders.ts";
 import type { SilenceResult } from "../services/silences.ts";
 
@@ -98,6 +99,8 @@ export interface Inbox {
   getIgnoredAlertNames(): Promise<string[]>;
   /** Replaces them with `names` and returns them as stored, sorted. */
   setIgnoredAlertNames(names: readonly string[]): Promise<string[]>;
+  /** The chat notification routing, its destinations' health and its recent activity (ADR 0031). */
+  readonly notifications: NotificationServices;
 }
 
 /** The app with Zod schemas typing each route's request and reply. */

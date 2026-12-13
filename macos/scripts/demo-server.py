@@ -21,6 +21,11 @@ For trying notifications, three endpoints outside the API make things happen now
   curl -X POST http://127.0.0.1:8790/demo/remind           # every pending reminder comes due
   curl -X POST http://127.0.0.1:8790/demo/handover-fail    # the next handover fails
 
+Notification routing (ADR 0031, demo_notifications.py): a made-up routing with three Teams
+destinations, one healthy, one held back, one failing, and the check replayed over these
+alerts. curl -X POST http://127.0.0.1:8790/demo/notifications-invalid toggles an invalid
+config file.
+
 Handovers (ADR 0022): every alert offers "Investigate with Agent", a made-up plugin that
 takes the handover after 2 seconds, reports progress and answers after 9 with made-up
 findings, and "Explain with a Model", whose plugin isn't connected. The first takes a
@@ -50,6 +55,7 @@ Usage: python3 demo-server.py [port]   (macos/scripts/demo.sh starts it with the
 
 import base64
 import datetime
+import importlib.util
 import itertools
 import json
 import math
@@ -63,6 +69,20 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+
+def load_sibling(name):
+    """A module next to this script, by its path: demo.sh runs this with python3 -I, which
+    keeps the script's folder off sys.path. Without a .pyc beside it."""
+    sys.dont_write_bytecode = True
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+demo_notifications = load_sibling("demo_notifications")
 
 START = datetime.datetime.now(datetime.timezone.utc)
 PAGE_SIZE = 50
@@ -878,6 +898,10 @@ def get(path, query, now):
         return 200, {"names": IGNORED}
     if path == "/api/home":
         return 200, home(now)
+    if path == "/api/notifications/config":
+        return 200, demo_notifications.config()
+    if path == "/api/notifications/destinations":
+        return demo_notifications.destinations(now)
     if match := re.fullmatch(r"/api/alertmanagers/([^/]+)/alerts", path):
         return alert_list(match.group(1), now)
     if any("=" not in entry or entry.startswith("=") for entry in query.get("label", [])):
@@ -1441,6 +1465,10 @@ class DemoAPI(BaseHTTPRequestHandler):
             self.reply(*remind_now(now), announce="occurrences")
         elif url.path == "/demo/handover-fail":
             self.reply(*fail_next_handover())
+        elif url.path == "/demo/notifications-invalid":
+            self.reply(*demo_notifications.toggle_invalid())
+        elif url.path == "/api/notifications/check":
+            self.reply(*demo_notifications.check(occurrences(now), now, parse_iso))
         elif created := re.fullmatch(r"/api/occurrences/(\d+)/handovers", url.path):
             self.reply(*hand_over(int(created.group(1)), body, now), announce="handovers")
         elif cancelled := re.fullmatch(r"/api/handovers/(\d+)/cancel", url.path):

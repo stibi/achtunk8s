@@ -1,0 +1,36 @@
+{
+    "destinations": [
+        {
+            "id": "platform",
+            "kind": "teams-webhook",
+            "last": {
+                "at": "2026-12-13T15:05:42.597Z",
+                "status": "sent",
+                "outcome": "HTTP 202"
+            },
+            "sent": 2,
+            "failed": 0,
+            "skipped": 0,
+            "pending": 0,
+            "retrying": 0,
+            "retryOutcome": null,
+            "heldUntil": null
+        },
+        {
+            "id": "payments",
+            "kind": "teams-webhook",
+            "last": {
+                "at": "2026-12-13T15:01:10.120Z",
+                "status": "failed",
+                "outcome": "HTTP 404"
+            },
+            "sent": 0,
+            "failed": 1,
+            "skipped": 0,
+            "pending": 3,
+            "retrying": 2,
+            "retryOutcome": "HTTP 500",
+            "heldUntil": "2026-12-13T15:09:00.000Z"
+        }
+    ]
+}

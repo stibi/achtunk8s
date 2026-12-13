@@ -60,8 +60,26 @@ const notificationConfig = notificationConfigFrom(notificationsFile, config.noti
       : parsed;
   },
 });
-const routes = () => notificationConfig.current().routes;
-const services = servicesFor(db, { silences, alerts, heartbeats, changes, metrics, routes });
+// Posts the queued chat notifications (ADR 0030); the sweep runs below. Made here because
+// the app shows which destinations it holds back.
+const deliveries = deliveriesFrom(db, {
+  destinations,
+  formats: () => notificationConfig.current().formats,
+});
+const notifications = {
+  config: notificationConfig,
+  // Ids and kinds only: a URL is a credential and never leaves the server.
+  destinations: [...destinations].map(([id, { kind }]) => ({ id, kind })),
+  heldUntil: deliveries.heldUntil,
+};
+const services = servicesFor(db, {
+  silences,
+  alerts,
+  heartbeats,
+  changes,
+  metrics,
+  notifications,
+});
 const identity = identityFor(db);
 const app = buildApp({
   logLevel: config.logLevel,
@@ -137,10 +155,6 @@ const reminding = repeat(
 
 // Posts the queued chat notifications (ADR 0030), within a few seconds of their event.
 // Logged by destination id; a URL is a credential and never appears.
-const deliveries = deliveriesFrom(db, {
-  destinations,
-  formats: () => notificationConfig.current().formats,
-});
 const deliverEveryMs = 5_000;
 const delivering = repeat(
   deliverEveryMs,

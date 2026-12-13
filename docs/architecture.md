@@ -180,6 +180,23 @@ The identity below is a contract that features build on
   credential.
 - **Preview.** `scripts/preview-card.ts` (`pnpm run notify:preview`) prints a card
   without posting it. The golden cards are in `test/fixtures/teams/`.
+- **Read in the app** (ADR 0031, step 2). `services/notifications.ts` answers three client
+  routes (`http/notifications.ts`, schemas in `http/notification-schemas.ts`); none returns
+  a destination's URL:
+  - `GET /api/notifications/config`: the routes, formats and destination ids in use, where
+    they come from (`file`, `env`, `none`) and, when the file is invalid, why (the server
+    keeps the last good routes).
+  - `GET /api/notifications/destinations`: per destination its latest finished card, its
+    sent, failed and skipped counts over 24 hours, the queued ones and how many of those
+    are being retried after a failed attempt, with that attempt's outcome
+    (`db/notification-activity.ts`), and `heldUntil`, when a `Retry-After` or the pacing holds it (from the sweep's memory,
+    so per process).
+  - `POST /api/notifications/check` `{}`: what the routes in use would have posted for the
+    `fired` and `reopened` events of the last 7 days (at most 20,000, newest first,
+    `truncated` past that). `domain/notification-activity.ts` replays them with
+    `decidingRoutes`, the rule `deliveriesFor` uses: per route the sends, the matches an
+    earlier route for the same destination took (`shadowed`) and the latest 5; per
+    destination the sends.
 
 ## Client API
 
@@ -895,6 +912,14 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   All as Read on a summary). Its actions and clicks come back to `AppModel`, which uses
   `InboxModel`'s own read and silence paths and opens the window on the alert through
   `InboxModel.openRequest`. Reading an alert removes its delivered notification.
+- Notification Routing (ADR 0031): a window of its own (`NotificationsView`), opened from
+  the Window menu and the menu bar. `NotificationsModel` reads the three notification
+  routes above at once, when the window opens and every 30 seconds while it is open; the
+  sidebar has the destinations with a health dot (`DestinationHealth.state`), the routes
+  in order with what they did in 7 days (`RouteActivity.verdict`), and the formats. A
+  route reads as a sentence (`NotificationRoute.filters`), and an alert it would have
+  posted opens in the main window. A destination is green only when cards went out and none
+  failed or waits for a retry. Read only: the routes change in the server's file.
 - The change stream (ADR 0019): `AppModel` keeps the server's `GET /api/events` open
   (`ChangeStream`). `AchtungServer.followChanges` in AchtungAPI reads it with
   OpenAPIRuntime's Server-Sent Events decoder and reconnects when it ends, when

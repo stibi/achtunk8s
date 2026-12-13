@@ -66,6 +66,9 @@ routes:
 
   it("says what is wrong and where", () => {
     expect(failure("routes: [")).toMatch(/^not valid YAML/);
+    // The reason reaches every client, so it never quotes the file.
+    const quoted = failure("routes: [\n  - url: https://hook.example.com/secret");
+    expect(quoted).toBe("not valid YAML: BLOCK_IN_FLOW at line 2, column 3");
     expect(failure("routes:\n  - destination: nowhere\n")).toMatch(
       /no destination "nowhere" in NOTIFICATION_DESTINATIONS \(at routes\.0\.destination\)/,
     );

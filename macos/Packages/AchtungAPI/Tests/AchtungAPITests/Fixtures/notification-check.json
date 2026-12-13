@@ -1,0 +1,51 @@
+{
+    "since": "2026-12-06T15:05:45.670Z",
+    "until": "2026-12-13T15:05:45.670Z",
+    "firings": 2,
+    "truncated": false,
+    "routes": [
+        {
+            "sends": 1,
+            "shadowed": 0,
+            "latest": [
+                {
+                    "occurrenceId": 1,
+                    "title": "KubePodCrashLooping",
+                    "severity": "warning",
+                    "instance": "lab",
+                    "channel": "example-prod",
+                    "at": "2026-12-13T15:05:37.242Z"
+                }
+            ]
+        },
+        {
+            "sends": 1,
+            "shadowed": 1,
+            "latest": [
+                {
+                    "occurrenceId": 2,
+                    "title": "TargetDown",
+                    "severity": "critical",
+                    "instance": "lab",
+                    "channel": "example-prod",
+                    "at": "2026-12-13T15:05:37.242Z"
+                }
+            ]
+        },
+        {
+            "sends": 0,
+            "shadowed": 0,
+            "latest": []
+        }
+    ],
+    "destinations": [
+        {
+            "id": "platform",
+            "sends": 2
+        },
+        {
+            "id": "payments",
+            "sends": 0
+        }
+    ]
+}

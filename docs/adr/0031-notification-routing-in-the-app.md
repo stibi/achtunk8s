@@ -80,12 +80,14 @@ Client routes, so they need a device token (ADR 0028). None returns a webhook UR
 
 - `GET /api/notifications/config`: the config, its version, where it comes from (`file`,
   `env`, none), whether it can be saved and why not, and the current error if the file is
-  invalid.
+  invalid. Step 2 returns the source, the error, the routes, formats and destinations;
+  the version and whether it can be saved come with saving.
 - `PUT /api/notifications/config`: the new config and the version it is based on. 422 with
   the field and the reason, 409 on a conflict.
-- `POST /api/notifications/config/check`: a config to try without saving. Returns its
-  errors and, per route and per destination, the alerts it would have sent in the last
-  7 days: the count and the latest few occurrences. It replays the matcher over the
+- `POST /api/notifications/check`: a config to try without saving, or none for the one in
+  use (step 2 knows only that). Returns its errors and, per route and per destination, the
+  alerts it would have sent in the last 7 days: the count, how many an earlier route took,
+  and the latest few occurrences. It replays the matcher over the
   `fired` and `reopened` events of those days, with ADR 0030's rule that the first
   matching route decides per destination.
 - `POST /api/notifications/preview`: the card a format builds for a given occurrence,
@@ -101,7 +103,8 @@ Client routes, so they need a device token (ADR 0028). None returns a webhook UR
 
 ### The app
 
-A Notifications window, opened from the menu bar and the app menu:
+A Notification Routing window, opened from the menu bar and the app's Window menu (Settings
+already has a Notifications section, for the Mac's own banners):
 
 - **A sidebar** of destinations (with a health dot and the last post), routes in their
   order, formats and the history.
@@ -133,6 +136,6 @@ A Notifications window, opened from the menu bar and the app menu:
   pasted into git by hand until git integration exists.
 - **A route can be wrong for up to a save.** `check` makes that visible, and a restore
   undoes it.
-- **Build order**, each step useful alone: (1) the file and reloading, no app change;
-  (2) the read-only API and window: destinations, routes, `check` counts; (3) editing,
+- **Build order**, each step useful alone: (1, done) the file and reloading, no app change;
+  (2, done) the read-only API and window: destinations, routes, `check` counts; (3) editing,
   saving, history and preview; (4) "Send alerts like this to…".

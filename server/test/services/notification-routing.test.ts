@@ -34,7 +34,13 @@ async function setUp() {
     routes: [to("first")] as readonly NotificationRoute[],
     formats: new Map<string, FormatOverrides>(),
   };
-  const { db, services } = await appWithDatabase({ routes: () => current.routes });
+  const { db, services } = await appWithDatabase({
+    notifications: {
+      config: { current: () => current, status: () => ({ source: "file", error: null }) },
+      destinations: [],
+      heldUntil: () => null,
+    },
+  });
   const destination = { kind: "teams-webhook", url: teams.url } as const;
   const sweeper = deliveriesFrom(
     db,

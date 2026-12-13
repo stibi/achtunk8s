@@ -22,6 +22,14 @@ export interface NotificationConfigOptions {
   readonly read?: (path: string) => Promise<string>;
 }
 
+/** Where the routing comes from, and why the file isn't used now, if it isn't. */
+export interface NotificationConfigStatus {
+  /** file: NOTIFICATIONS_FILE; env: NOTIFICATIONS; none: neither is set. */
+  readonly source: "file" | "env" | "none";
+  /** The file's current problem; null when it loaded, or without a file. */
+  readonly error: string | null;
+}
+
 const none: NotificationRouting = { routes: [], formats: new Map() };
 
 /**
@@ -37,11 +45,16 @@ export function notificationConfigFrom(
 ) {
   let current = file === null ? fixed : none;
   let loadedOnce = false;
+  let error: string | null = null;
   let seen: string | null = null;
   // A file that stays unreadable is reported once, not every few seconds.
   let unreadable: string | null = null;
   return {
     current: (): NotificationRouting => current,
+    status: (): NotificationConfigStatus => ({
+      source: sourceOf(file, fixed),
+      error,
+    }),
     async reload(): Promise<ReloadResult | null> {
       if (file === null) {
         return null;
@@ -70,11 +83,29 @@ export function notificationConfigFrom(
       }
       current = parsed.value;
       loadedOnce = true;
+      error = null;
       return { status: "loaded", routes: current.routes.length, formats: current.formats.size };
     },
   };
 
-  function invalid(error: string): ReloadResult {
-    return { status: "invalid", error, keeping: loadedOnce ? "last" : "none" };
+  function invalid(reason: string): ReloadResult {
+    error = reason;
+    return { status: "invalid", error: reason, keeping: loadedOnce ? "last" : "none" };
   }
 }
+
+function sourceOf(
+  file: string | null,
+  fixed: NotificationRouting,
+): NotificationConfigStatus["source"] {
+  if (file !== null) {
+    return "file";
+  }
+  return fixed.routes.length > 0 || fixed.formats.size > 0 ? "env" : "none";
+}
+
+/** Routing as the API reads it: as it is now, and where it comes from. */
+export type NotificationConfigView = Pick<
+  ReturnType<typeof notificationConfigFrom>,
+  "current" | "status"
+>;

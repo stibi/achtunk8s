@@ -3,7 +3,6 @@ import { onTestFinished } from "vitest";
 import type { AlertmanagerEndpoint } from "../src/clients/alertmanager.ts";
 import type { IrmEndpoint } from "../src/clients/irm.ts";
 import type { Database } from "../src/db/client.ts";
-import type { NotificationRoute } from "../src/domain/notification-route.ts";
 import { buildApp, type Services } from "../src/http/app.ts";
 import type { SignIn } from "../src/http/auth.ts";
 import type { EventStreamOptions } from "../src/http/events.ts";
@@ -11,7 +10,7 @@ import type { HandlerApiOptions } from "../src/http/handler-api.ts";
 import { changesFeed } from "../src/services/changes.ts";
 import { type AlertmanagerAlertsOptions, alertmanagerAlertsFrom } from "../src/services/home.ts";
 import { type Identity, identityFor } from "../src/services/identity.ts";
-import { servicesFor } from "../src/services/index.ts";
+import { type NotificationMonitors, servicesFor } from "../src/services/index.ts";
 import { type IrmHeartbeatsOptions, irmHeartbeatsFrom } from "../src/services/irm-heartbeats.ts";
 import { type MetricsBackend, type MetricsOptions, metricsFrom } from "../src/services/metrics.ts";
 import { type Reconciler, reconcilerFor } from "../src/services/reconcile.ts";
@@ -67,6 +66,13 @@ export const unusedServices: Services = {
   listAlertmanagerAlerts: unused,
   getIgnoredAlertNames: unused,
   setIgnoredAlertNames: unused,
+  notifications: {
+    getConfig: () => {
+      throw new Error("this test uses no services");
+    },
+    listDestinations: unused,
+    check: unused,
+  },
 };
 
 export interface TestAppOptions {
@@ -97,8 +103,8 @@ export interface TestAppOptions {
    * other features make anonymous requests, as during the rollout.
    */
   readonly authRequired?: boolean;
-  /** The notification routes as they are at each ingest (ADR 0031); none by default. */
-  readonly routes?: () => readonly NotificationRoute[];
+  /** Chat notifications: the routing as it is at each call, the destinations, pacing. */
+  readonly notifications?: NotificationMonitors;
 }
 
 /** The real app on a fresh test database. */
@@ -132,7 +138,7 @@ export async function appWithDatabase(options: TestAppOptions = {}): Promise<{
         ...(options.now === undefined ? {} : { now: options.now }),
         ...options.metricsOptions,
       }),
-      ...(options.routes === undefined ? {} : { routes: options.routes }),
+      ...(options.notifications === undefined ? {} : { notifications: options.notifications }),
     },
     options.now,
   );

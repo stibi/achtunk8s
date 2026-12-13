@@ -81,6 +81,14 @@ export function deliveriesFrom(
   }
 
   return {
+    /**
+     * Until when `destination` gets nothing, held by a throttle's `Retry-After` or by
+     * pacing; null when a card may go now. Kept in memory, so this server's view only.
+     */
+    heldUntil: (destination: string): Date | null => {
+      const until = pace.heldUntil(destination, now().getTime());
+      return until === null ? null : new Date(until);
+    },
     /** Sends what is due; returns what happened to each, in order. */
     sweep: async (): Promise<DeliveryResult[]> => {
       const results: DeliveryResult[] = [];
@@ -110,6 +118,13 @@ function pacing() {
         posts.set(id, recent);
         return (throttledUntil.get(id) ?? 0) > at || recent.length >= budget.posts;
       }),
+    /** Until when the destination gets nothing, or null when it may get a card now. */
+    heldUntil: (destination: string, at: number): number | null => {
+      const recent = (posts.get(destination) ?? []).filter((time) => time > at - budget.windowMs);
+      const paced = recent.length >= budget.posts ? (recent[0] as number) + budget.windowMs : 0;
+      const until = Math.max(throttledUntil.get(destination) ?? 0, paced);
+      return until > at ? until : null;
+    },
     posted: (destination: string, at: number) => {
       posts.set(destination, [...(posts.get(destination) ?? []), at]);
     },

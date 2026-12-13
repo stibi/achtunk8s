@@ -57,18 +57,27 @@ export function deliveriesFor(
   alert: RoutedAlert,
   kind: Exclude<ChangeKind, "reminded">,
 ): Delivery[] {
-  const first = new Map<string, NotificationRoute>();
-  for (const route of routes) {
-    if (!first.has(route.destination) && matches(route, alert)) {
-      first.set(route.destination, route);
-    }
-  }
-  return [...first.values()]
+  return decidingRoutes(routes, alert)
+    .map((index) => routes[index] as NotificationRoute)
     .filter((route) => (kind === "resolved" ? route.resolved : kind !== "resent" || route.resent))
     .map(({ destination, format }) => ({ destination, format }));
 }
 
-function matches(route: NotificationRoute, alert: RoutedAlert): boolean {
+/** The index of each destination's first route that matches `alert`, in route order. */
+export function decidingRoutes(routes: readonly NotificationRoute[], alert: RoutedAlert): number[] {
+  const decided = new Set<string>();
+  const indexes: number[] = [];
+  for (const [index, route] of routes.entries()) {
+    if (!decided.has(route.destination) && routeMatches(route, alert)) {
+      decided.add(route.destination);
+      indexes.push(index);
+    }
+  }
+  return indexes;
+}
+
+/** Whether `route` applies to `alert`, whatever the routes before it took. */
+export function routeMatches(route: NotificationRoute, alert: RoutedAlert): boolean {
   return (
     route.enabled !== false &&
     oneOf(route.severity, alert.severity) &&

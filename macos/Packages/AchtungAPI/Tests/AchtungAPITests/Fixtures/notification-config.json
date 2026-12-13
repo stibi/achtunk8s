@@ -1,0 +1,105 @@
+{
+    "source": "file",
+    "error": null,
+    "routes": [
+        {
+            "name": "Crash loops in prod",
+            "enabled": true,
+            "destination": "platform",
+            "format": "short",
+            "severity": [
+                "critical",
+                "warning"
+            ],
+            "instance": [
+                "lab"
+            ],
+            "channel": null,
+            "match": [
+                {
+                    "label": "alertname",
+                    "operator": "in",
+                    "values": [
+                        "KubePodCrashLooping"
+                    ]
+                },
+                {
+                    "label": "team",
+                    "operator": "notIn",
+                    "values": [
+                        "db"
+                    ]
+                },
+                {
+                    "label": "pod",
+                    "operator": "regex",
+                    "values": [
+                        "api-.*"
+                    ]
+                },
+                {
+                    "label": "node",
+                    "operator": "absent",
+                    "values": []
+                }
+            ],
+            "resolved": true,
+            "resent": false
+        },
+        {
+            "name": null,
+            "enabled": true,
+            "destination": "platform",
+            "format": "default",
+            "severity": null,
+            "instance": null,
+            "channel": null,
+            "match": [],
+            "resolved": false,
+            "resent": true
+        },
+        {
+            "name": "Paused",
+            "enabled": false,
+            "destination": "payments",
+            "format": "default",
+            "severity": null,
+            "instance": null,
+            "channel": [
+                "example-prod"
+            ],
+            "match": [],
+            "resolved": true,
+            "resent": false
+        }
+    ],
+    "formats": [
+        {
+            "id": "short",
+            "title": "{{labels.alertname}} on {{labels.pod}}",
+            "subject": null,
+            "summary": null,
+            "text": null,
+            "facts": [
+                {
+                    "name": "Team",
+                    "value": "{{labels.team}}"
+                }
+            ],
+            "links": [
+                "runbook"
+            ],
+            "labels": null
+        }
+    ],
+    "destinations": [
+        {
+            "id": "platform",
+            "kind": "teams-webhook"
+        },
+        {
+            "id": "payments",
+            "kind": "teams-webhook"
+        }
+    ]
+}

@@ -129,4 +129,22 @@ describe("notificationConfigFrom (ADR 0031)", () => {
     file.set("a");
     expect(await config.reload()).toMatchObject({ status: "loaded", routes: 1 });
   });
+
+  it("tells where the routing comes from, and the file's current problem", async () => {
+    const empty = { routes: [], formats: new Map() };
+    expect(notificationConfigFrom(null, empty, { parse }).status()).toEqual({
+      source: "none",
+      error: null,
+    });
+    const fromEnv = { routes: [route("team")], formats: new Map() };
+    expect(notificationConfigFrom(null, fromEnv, { parse }).status().source).toBe("env");
+
+    const file = fakeFile("bad");
+    const config = notificationConfigFrom("/etc/n.yaml", empty, { parse, read: file.read });
+    await config.reload();
+    expect(config.status()).toEqual({ source: "file", error: "routes.0.destination: bad" });
+    file.set("a");
+    await config.reload();
+    expect(config.status()).toEqual({ source: "file", error: null });
+  });
 });

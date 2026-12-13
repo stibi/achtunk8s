@@ -4,6 +4,8 @@ import SwiftUI
 @main
 struct AchtungApp: App {
     static let mainWindowID = "main"
+    /// Where alerts are posted in chat (ADR 0031).
+    static let notificationRoutingWindowID = "notification-routing"
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @AppStorage(ServerSetting.key) private var serverAddress = ServerSetting.defaultAddress
@@ -58,7 +60,13 @@ struct AchtungApp: App {
             UpdateCommands(updates: updates)
             CommandPaletteCommands()
             ShortcutsHelpCommands()
+            NotificationRoutingCommands()
         }
+        Window("Notification Routing", id: Self.notificationRoutingWindowID) {
+            NotificationsWindow(app: app)
+                .frame(minWidth: 760, minHeight: 440)
+        }
+        .defaultSize(width: 1000, height: 640)
         Settings {
             SettingsView(app: app)
                 .environment(updates)

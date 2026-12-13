@@ -32,6 +32,7 @@ struct MenuBarMenu: View {
 
     @AppStorage(NotificationSetting.pausedUntilKey) private var pausedUntil = 0.0
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button("Open Achtung") { app.showWindow() }
@@ -84,6 +85,10 @@ struct MenuBarMenu: View {
             }
         }
         CheckForUpdatesButton()
+        Button("Notification Routing") {
+            NSApp.activate()
+            openWindow(id: AchtungApp.notificationRoutingWindowID)
+        }
         // Activated first, or Settings could open behind the app in front.
         Button("Settings…") {
             NSApp.activate()

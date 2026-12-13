@@ -55,6 +55,7 @@ async function setUp(routes: readonly NotificationRoute[] = [everything], timeou
     db,
     teams,
     sweep: () => sweeper.sweep(),
+    heldUntil: sweeper.heldUntil,
     later: (seconds: number) => {
       clock = new Date(clock.getTime() + seconds * 1000);
     },
@@ -159,11 +160,14 @@ describe("deliveries", () => {
   });
 
   it("honours Retry-After and sends nothing to a throttled destination meanwhile", async () => {
-    const { teams, sweep, later, ingest } = await setUp();
+    const { teams, sweep, later, ingest, heldUntil } = await setUp();
     teams.answer({ kind: "status", status: 429, headers: { "retry-after": "120" } });
 
     await ingest([crashLoop, targetDown]);
+    expect(heldUntil("team")).toBeNull();
     const throttled = await sweep();
+    expect(heldUntil("team")).toEqual(new Date("2026-10-13T08:32:00Z"));
+    expect(heldUntil("other")).toBeNull();
 
     expect(throttled.map((result) => [result.status, result.outcome])).toEqual([
       ["retry", "HTTP 429"],
@@ -253,7 +257,7 @@ describe("deliveries", () => {
   });
 
   it("paces each destination to 20 posts per 5 minutes", async () => {
-    const { teams, sweep, later, ingest } = await setUp();
+    const { teams, sweep, later, ingest, heldUntil } = await setUp();
     const storm = Array.from({ length: 25 }, (_, index) => ({
       ...crashLoop,
       sourceKey: `storm-${index}`,
@@ -261,6 +265,8 @@ describe("deliveries", () => {
 
     await ingest(storm);
     expect(await sweep()).toHaveLength(20);
+    // The app shows the destination held until its first post leaves the window.
+    expect(heldUntil("team")).toEqual(new Date("2026-10-13T08:35:00Z"));
     later(299);
     expect(await sweep()).toEqual([]);
     later(2);

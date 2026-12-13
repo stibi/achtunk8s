@@ -1,6 +1,5 @@
 import type { Database } from "../db/client.ts";
 import type { Viewer } from "../domain/identity.ts";
-import type { NotificationRoute } from "../domain/notification-route.ts";
 import {
   type AlertmanagerSilenceRequest,
   silenceAlertmanagerAlerts,
@@ -17,6 +16,8 @@ import {
 import { ingestNotification } from "./ingest.ts";
 import type { IrmHeartbeats } from "./irm-heartbeats.ts";
 import { getOccurrenceGraph, type Metrics } from "./metrics.ts";
+import type { NotificationConfigView } from "./notification-config.ts";
+import { type DestinationInfo, notificationServicesFor } from "./notifications.ts";
 import { cancelOccurrenceReminder, remindDue, setOccurrenceReminder } from "./reminders.ts";
 import { getIgnoredAlertNames, setIgnoredAlertNames } from "./settings.ts";
 import { type Silences, silenceOccurrence, unsilenceOccurrence } from "./silences.ts";
@@ -24,7 +25,7 @@ import { type Silences, silenceOccurrence, unsilenceOccurrence } from "./silence
 /**
  * Every use case bound to one database, the instances' Alertmanagers and metrics backends,
  * and Grafana IRM: what src/http needs to serve requests. Each change is published to `changes` (ADR 0019).
- * Ingest queues the chat notifications `routes` pick (ADR 0030), as they are at the time
+ * Ingest queues the chat notifications the routes pick (ADR 0030), as they are at the time
  * (ADR 0031); none by default.
  */
 export function servicesFor(
@@ -35,11 +36,13 @@ export function servicesFor(
     readonly heartbeats: IrmHeartbeats;
     readonly changes: Changes;
     readonly metrics: Metrics;
-    readonly routes?: () => readonly NotificationRoute[];
+    /** Chat notifications (ADR 0030, 0031); no routes and no destinations by default. */
+    readonly notifications?: NotificationMonitors;
   },
   now: () => Date = () => new Date(),
 ) {
   const { silences, alerts, heartbeats, changes, metrics } = monitors;
+  const notifications = monitors.notifications ?? noNotifications;
   // Published whatever the result: a failed silence is a result too, and Alertmanager may
   // have taken part of it. A thrown error changed nothing to tell about.
   const changing = async <T>(kind: ChangeKind, change: Promise<T>) => {
@@ -59,7 +62,10 @@ export function servicesFor(
         : { ...detail, events: detail.events.map((event) => ({ ...event, actor: null })) };
     }),
     ingest: (notification: Parameters<typeof ingestNotification>[1]) =>
-      changing("occurrences", ingestNotification(db, notification, monitors.routes?.())),
+      changing(
+        "occurrences",
+        ingestNotification(db, notification, notifications.config.current().routes),
+      ),
     // Reads are as `viewer` sees them, changes record who made them (ADR 0028).
     listChannels: (viewer: Viewer) => listChannels(db, viewer),
     listChannelOccurrences: (
@@ -101,8 +107,33 @@ export function servicesFor(
     getIgnoredAlertNames: () => getIgnoredAlertNames(db),
     setIgnoredAlertNames: (names: readonly string[]) =>
       changing("settings", setIgnoredAlertNames(db, names, now())),
+    // Reading the notification routing (ADR 0031).
+    notifications: notificationServicesFor(
+      db,
+      notifications.config,
+      notifications.destinations,
+      notifications.heldUntil,
+      now,
+    ),
   };
 }
+
+/** The notification routing as it is now, the destinations (never their URLs), and pacing. */
+export interface NotificationMonitors {
+  readonly config: NotificationConfigView;
+  readonly destinations: readonly DestinationInfo[];
+  /** Until when a destination gets nothing; the delivery sweep knows. */
+  readonly heldUntil: (destination: string) => Date | null;
+}
+
+const noNotifications: NotificationMonitors = {
+  config: {
+    current: () => ({ routes: [], formats: new Map() }),
+    status: () => ({ source: "none", error: null }),
+  },
+  destinations: [],
+  heldUntil: () => null,
+};
 
 type DropFirst<T extends readonly unknown[]> = T extends readonly [unknown, ...infer Rest]
   ? Rest

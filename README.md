@@ -68,7 +68,8 @@ inbox ([below](#teams-notifications)).
   a command, without leaving the keyboard.
 - **Teams notifications** (proof of concept): one clear card per alert when it fires and
   when it resolves, routed by label, severity or channel, in a format you write in a
-  minute.
+  minute. The app's Notification Routing window shows each route as a sentence, what it
+  would have posted this week, and how each channel's webhook is doing.
 - **macOS notifications** for critical alerts, with Mark as Read and Silence on the
   banner. They keep coming from the menu bar with the window closed, and what fired
   while the app was closed notifies on the next launch.
@@ -484,6 +485,22 @@ server at start with the reason. In `NOTIFICATIONS_FILE` it never stops the serv
 the server runs without routes, after a change it keeps the last good ones, and either way
 it logs "notification routes invalid" with the reason.
 
+**In the app.** **Window › Notification Routing** (also in the bell menu) shows the routing
+the server uses now ([ADR 0031](docs/adr/0031-notification-routing-in-the-app.md), read
+only for now):
+- **Destinations** with a dot for their health: healthy, held back by Teams' `Retry-After`
+  or the pacing, retrying a card after a failed attempt, failing, or quiet. The latest card and the last 24 hours' counts. Never
+  the URL.
+- **Routes** in order, each as a sentence ("Send alerts that arrived at eu-prod /
+  payments, severity is critical, to payments-oncall as a short card"), with what it would
+  have posted over the last 7 days: the count and the latest alerts, which open in the main
+  window. A route an earlier one always beats says so.
+- **Formats**, field by field, and which routes use them.
+- **An invalid file** shows as a red banner with the reason, while the server keeps the
+  last good routes.
+
+![The Notification Routing window: destinations with a green, a yellow and a red health dot, the routes in order with their weekly counts, and the first route open as a sentence with the alerts it would have posted](docs/media/notification-routing.png)
+
 **Delivery**
 - **No lost cards.** Cards are queued in the database with the alert's event, so ingest
   never waits for Teams and a restart loses nothing.
@@ -540,6 +557,10 @@ pnpm --dir server run notify:preview --config notifications.yaml --format paymen
   (above). Still to come: the agent handler's first runs on real alerts with read-only
   credentials, the model handler's with a real and with a local model, and freezing the
   plugin protocol as `v1` ([plan](docs/plans/agent-handover-plugins.md)).
+- **Editing notification routes in the app** (in progress,
+  [ADR 0031](docs/adr/0031-notification-routing-in-the-app.md)): the routing window is
+  there, read only. Next come editing the routes as sentences, with what a change would
+  have posted before it is saved, a card preview, and the history of changes.
 - **Acknowledgement** (planned): mark an alert as being worked on, by whom.
 - **Sign-in through OIDC** (next): your identity provider as a second way to sign in,
   to the same accounts.
