@@ -99,6 +99,10 @@ struct NotificationsView: View {
             Button("Discard Changes", role: .destructive) { stopEditing() }
         }
         .navigationSubtitle(subtitle)
+        .addsRequestedRoutes(
+            app: app, model: model, selection: $selection,
+            isBusy: review != nil || editingYAML != nil || confirmingDiscard
+        )
         // Where the selected draft route is now, through reorders, for after a save.
         .onChange(of: draftIndex) { if let draftIndex { editedIndex = draftIndex } }
         .onChange(of: model.editor == nil) { selectSavedRoute() }

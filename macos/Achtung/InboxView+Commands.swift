@@ -20,7 +20,7 @@ extension InboxView {
             + pageCommands
             + [refreshCommand, markAllReadCommand].compactMap(\.self)
             + [copyCommand(for: occurrence), silenceCommand(for: occurrence)]
-            + [remindCommand(for: occurrence)]
+            + [remindCommand(for: occurrence), routeCommand(for: occurrence)].compactMap(\.self)
             + windowCommands
             + channels.filter { !recent.contains($0) }.map { channelCommand($0, group: .channel) }
     }
@@ -156,6 +156,20 @@ extension InboxView {
                     "Its own silence ended, but another silence still mutes it until "
                         + "\(timeOrDate(until))."
                 case .failed(let problem): "Couldn't end the silence: \(problem.detail)"
+                }
+            })
+    }
+
+    /// A new route for alerts like the open one, in the Notification Routing window.
+    private func routeCommand(for occurrence: Occurrence?) -> PaletteCommand? {
+        guard let routeAlertsLike else { return nil }
+        return PaletteCommand(
+            id: "route-alerts-like", title: "Send Alerts Like This to…",
+            detail: occurrence?.alert.title, group: .action, systemImage: "arrow.turn.up.right",
+            unavailable: occurrence == nil ? "No alert open" : nil,
+            action: .run {
+                if let occurrence {
+                    routeAlertsLike(occurrence)
                 }
             })
     }

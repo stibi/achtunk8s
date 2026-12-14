@@ -70,7 +70,7 @@ inbox ([below](#teams-notifications)).
   when it resolves, routed by label, severity or channel, in a format you write in a
   minute. Edit the routes in the app's Notification Routing window, as sentences: see what
   each would have posted this week and its card before you save, review the diff, and
-  restore any earlier version.
+  restore any earlier version. Right-click an alert for **Send Alerts Like This to…**.
 - **macOS notifications** for critical alerts, with Mark as Read and Silence on the
   banner. They keep coming from the menu bar with the window closed, and what fired
   while the app was closed notifies on the next launch.
@@ -509,6 +509,12 @@ the server uses now, and edits it when the server runs with `NOTIFICATIONS_CONFI
 - **History** lists every version, who saved it and when; one opens as a diff against the
   routing in use, and **Restore…** saves it again after the same review.
 - **Send Test Card…** on a destination posts a card marked as a test, with your name.
+- **Send Alerts Like This to…**, in an alert's context menu in the main window (or ⌘P for
+  the open alert), starts editing with a new route for alerts from its instance, channel
+  and alertname, sending to the first destination: pick the destination, then review and
+  save.
+
+![An alert's context menu in the main window: Copy for Agent, Remind Me, Silence, and Send Alerts Like This to…](docs/media/send-alerts-like-this.png)
 
 ![Editing a route in the Notification Routing window: route 2 "Database replication" as a sentence with fields for the channel, the severities and a label condition, what it would have posted in the last 7 days, and the card its latest alert would get](docs/media/notification-routing-editor.png)
 
@@ -572,10 +578,6 @@ pnpm --dir server run notify:preview --config notifications.yaml --format paymen
   (above). Still to come: the agent handler's first runs on real alerts with read-only
   credentials, the model handler's with a real and with a local model, and freezing the
   plugin protocol as `v1` ([plan](docs/plans/agent-handover-plugins.md)).
-- **Editing notification routes in the app** (in progress,
-  [ADR 0031](docs/adr/0031-notification-routing-in-the-app.md)): the routing window is
-  there, read only. Next come editing the routes as sentences, with what a change would
-  have posted before it is saved, a card preview, and the history of changes.
 - **Acknowledgement** (planned): mark an alert as being worked on, by whom.
 - **Sign-in through OIDC** (next): your identity provider as a second way to sign in,
   to the same accounts.

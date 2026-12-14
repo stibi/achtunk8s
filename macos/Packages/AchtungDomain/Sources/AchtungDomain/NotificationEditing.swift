@@ -71,6 +71,24 @@ public struct RoutingDraft: Sendable, Hashable {
         return item.id
     }
 
+    /// Appends a route for alerts like `occurrence`, on: from its instance and channel, and
+    /// with its alertname when it has one; returns its id. Nothing is saved until a review.
+    @discardableResult
+    public mutating func add(like occurrence: Occurrence, destination: String) -> UUID {
+        let alertname = occurrence.alert.labels["alertname"]
+        let item = Item(
+            route: NotificationRoute(
+                name: alertname ?? occurrence.alert.title, enabled: true,
+                destination: destination, format: "default", severities: nil,
+                instances: [occurrence.channel.instance], channels: [occurrence.channel.slug],
+                conditions: alertname.map {
+                    [LabelCondition(label: "alertname", operator: .isOneOf, values: [$0])]
+                } ?? [],
+                postsResolves: true, postsResends: false))
+        items.append(item)
+        return item.id
+    }
+
     /// A copy right below it, off; returns its id.
     @discardableResult
     public mutating func duplicate(_ id: UUID) -> UUID? {

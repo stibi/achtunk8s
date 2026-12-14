@@ -380,7 +380,7 @@ const lifecycle = [
             or channel, and a short format picks the words; the server draws the card, coloured by severity, with the
             affected thing first and the runbook a click away. The app edits the routes as sentences, shows what each
             would have posted this week and its card before you save, keeps the history of every change, and shows which
-            channels are failing. Proof of concept.
+            channels are failing. To send alerts like one somewhere new, right-click it. Proof of concept.
           </p>
           <p class="more"><a href={adr("0030", "teams-notifications")}>ADR 0030: Teams notifications</a></p>
         </article>
@@ -403,14 +403,6 @@ const lifecycle = [
       <h2 id="roadmap-title">In progress and next</h2>
       <p class="section-lead">The decisions behind each step are written down as ADRs and plans in the repository.</p>
       <ol class="roadmap">
-        <li class="roadmap-item">
-          <span class="status in-progress">In progress</span>
-          <h3>Route an alert to Teams from the alert</h3>
-          <p>
-            Routes are edited in the app now, with a preview, a review and the history. Next: "Send alerts like this
-            to…" in an alert's details, which opens a new route filled in from the alert.
-          </p>
-        </li>
         <li class="roadmap-item">
           <span class="status planned">Planned</span>
           <h3>Dead man's switch</h3>

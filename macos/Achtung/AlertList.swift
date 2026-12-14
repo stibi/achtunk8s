@@ -53,6 +53,8 @@ struct AlertList: View {
                         ReminderMenuItems(occurrence: occurrence) { reminderMessage = $0 }
                         Divider()
                         silenceItems(for: occurrence)
+                        Divider()
+                        RouteAlertsLikeButton(occurrence: occurrence)
                     }
                 }
             }

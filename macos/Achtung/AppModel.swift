@@ -21,6 +21,9 @@ final class AppModel {
     private(set) var ignoredNames: Set<String> = []
     /// Opens the main window; set by the menu bar's label, which has SwiftUI's `openWindow`.
     var openMainWindow: () -> Void = {}
+    /// An alert the Notification Routing window adds a route for ("Send Alerts Like This
+    /// to…"); nil once it has.
+    var routeRequest: RouteRequest?
 
     let notifier = AlertNotifier()
     private let defaults: UserDefaults

@@ -35,6 +35,8 @@ struct InboxView: View {
     @State var searchFocusRequests = 0
     /// The open alert's graphs (ADR 0026), from the same server; made when the view appears.
     @State var graphs: OccurrenceGraphs?
+    /// "Send Alerts Like This to…", for the palette.
+    @Environment(\.routeAlertsLike) var routeAlertsLike
 
     private var detailRetry: Date? {
         model.detailProblem == nil ? nil : model.lastUpdated

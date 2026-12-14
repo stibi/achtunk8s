@@ -106,3 +106,43 @@ private func config(_ editing: NotificationEditability) -> NotificationConfig {
     #expect(saved.author == "Saved by Ada Example")
     #expect(outside.author == "Changed outside the app")
 }
+
+private func occurrence(labels: [String: String]) -> Occurrence {
+    Occurrence(
+        id: 1, channel: ChannelID(instance: "example", slug: "databases"),
+        source: "alertmanager",
+        alert: IncomingAlert(
+            sourceKey: "disk", severity: .warning, title: "Disk almost full", summary: nil,
+            labels: labels, annotations: [:], startsAt: Fixture.minutes(0), links: [],
+            state: .firing),
+        firstReceivedAt: Fixture.minutes(0), lastReceivedAt: Fixture.minutes(0),
+        lastEventAt: Fixture.minutes(0), lastEventKind: .fired, notificationCount: 1,
+        remindAt: nil)
+}
+
+@Test func aRouteForAlertsLikeOneTakesItsChannelAndAlertname() throws {
+    var draft = try #require(RoutingDraft(config: config(.editable(version: "7"))))
+
+    let id = draft.add(
+        like: occurrence(labels: ["alertname": "DiskFull", "pod": "db-0"]), destination: "b")
+
+    let route = try #require(draft[id])
+    #expect(draft.items.last?.id == id)
+    #expect(route.enabled)
+    #expect(route.name == "DiskFull")
+    #expect(route.destination == "b")
+    #expect(route.instances == ["example"])
+    #expect(route.channels == ["databases"])
+    let condition = LabelCondition(label: "alertname", operator: .isOneOf, values: ["DiskFull"])
+    #expect(route.conditions == [condition])
+    #expect(draft.isChanged)
+}
+
+@Test func aRouteForAnAlertWithoutAlertnameIsNamedByItsTitle() throws {
+    var draft = try #require(RoutingDraft(config: config(.editable(version: "7"))))
+
+    let route = try #require(draft[draft.add(like: occurrence(labels: [:]), destination: "a")])
+
+    #expect(route.name == "Disk almost full")
+    #expect(route.conditions.isEmpty)
+}

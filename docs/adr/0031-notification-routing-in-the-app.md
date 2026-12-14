@@ -132,8 +132,10 @@ already has a Notifications section, for the Mac's own banners):
 - **The card preview** of the latest matching alert (from `preview`).
 - **Review before saving**: the YAML diff and how each destination's weekly count changes.
 - **Edit as YAML…** edits the same file directly, with the same checks and review.
-- **"Send alerts like this to…"** in an alert's detail opens a new route filled in with the
-  alert's instance, channel and name.
+- **"Send Alerts Like This to…"** in an alert's context menu (and the command palette, for
+  the open alert) opens a new route filled in with the alert's instance, channel and
+  alertname, on and sending to the first destination; it isn't daily use, so it has no
+  button of its own. The route is saved through the same review.
 - **Send a test card** to a destination, after a confirmation.
 
 ## Consequences
@@ -153,4 +155,4 @@ already has a Notifications section, for the Mac's own banners):
 - **Build order**, each step useful alone: (1, done) the file and reloading, no app change;
   (2, done) the read-only API and window: destinations, routes, `check` counts; (3a, done)
   the server's saving, history, `check` of a draft and `labels`; (3b, done) the app's
-  editor and history, with `preview` and the test card; (4) "Send alerts like this to…".
+  editor and history, with `preview` and the test card; (4, done) "Send Alerts Like This to…".

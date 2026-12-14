@@ -51,6 +51,7 @@ struct AchtungApp: App {
             .frame(minWidth: 900, minHeight: 500)
             .modifier(UpdateToolbar(model: updates.model))
             .shortcutsHelp()
+            .routesAlertsLike(through: app)
             .environment(updates)
         }
         .onChange(of: serverAddress) {
