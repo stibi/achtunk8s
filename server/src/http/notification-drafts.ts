@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { FormatOverrides } from "../domain/notification-message.ts";
 import type { NotificationRoute } from "../domain/notification-route.ts";
 import type { Draft } from "../services/notification-editing.ts";
-import { formatBody, type labelConditionBody, routeBody } from "./notification-schemas.ts";
+import { formatBody, type labelConditionBody, routeBody } from "./notification-route-schemas.ts";
 
 // A routing the app sends to check or save (ADR 0031): either the routes and formats in
 // the shape GET /api/notifications/config returns them, or the YAML file's text. Turned

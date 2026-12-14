@@ -175,6 +175,25 @@ routes:
 });
 
 describe("POST /api/notifications/check with a draft (ADR 0031)", () => {
+  it("takes a draft that leaves out its empty fields, as the app sends it", async () => {
+    const { app, save } = await setUp();
+    const { severity, instance, channel, ...route } = draft.routes[0] ?? {};
+    const sparse = { routes: [{ ...route, name: undefined }], formats: [{ id: "short" }] };
+
+    const check = await app.inject({
+      method: "POST",
+      url: "/api/notifications/check",
+      body: { routing: sparse },
+    });
+
+    expect(check.statusCode).toBe(200);
+    expect(check.json().yaml).toContain("destination: other");
+    expect((await save({ baseVersion: "100", routing: sparse })).statusCode).toBe(200);
+    const after = await getJson(app, "/api/notifications/config");
+    expect(after.body.routes[0]).toMatchObject({ name: null, severity: null, instance: null });
+    expect(after.body.formats).toEqual([expect.objectContaining({ id: "short", title: null })]);
+  });
+
   it("replays the draft instead of the routes in use, and refuses one that wouldn't load", async () => {
     const { app, services } = await setUp();
     await deliver(services, [crashLoop, targetDown], new Date().toISOString(), "ops", "lab");

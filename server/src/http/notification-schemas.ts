@@ -2,59 +2,10 @@ import { z } from "zod";
 import type { NotificationRoute } from "../domain/notification-route.ts";
 import type { Inbox } from "./api-contract.ts";
 import { severity, timestamp } from "./api-schemas.ts";
+import { formatBody, routeBody, routeOf } from "./notification-route-schemas.ts";
 
 // The JSON of the notification routes (ADR 0031) and how a reply is made. Nothing here
 // holds a destination's URL: it is a credential (ADR 0030).
-
-export const labelConditionBody = z
-  .object({
-    label: z.string(),
-    operator: z
-      .enum(["in", "notIn", "regex", "present", "absent"])
-      .describe(
-        "in: the label has one of the values; notIn: it is absent or has none of them; " +
-          "regex: it is present and the whole value matches values[0] (JavaScript syntax); " +
-          "present / absent: it is set and not empty, or not",
-      ),
-    values: z.array(z.string()).describe("The values or the pattern; empty for present and absent"),
-  })
-  .meta({ id: "NotificationLabelCondition" });
-
-export const routeBody = z
-  .object({
-    name: z.string().nullable().describe("What the route is for, as written in the config"),
-    enabled: z.boolean().describe("False: kept in the config, but it never matches"),
-    destination: z.string().describe("The destination's id"),
-    format: z.string().describe("The format's id; default is the built-in one"),
-    severity: z.array(severity).nullable().describe("Achtung's severities it takes; null: any"),
-    instance: z.array(z.string()).nullable().describe("Where the alert arrived; null: any"),
-    channel: z.array(z.string()).nullable().describe("Where the alert arrived; null: any"),
-    match: z.array(labelConditionBody).describe("Every condition must hold"),
-    resolved: z.boolean().describe("Also posts the resolve, where the firing was posted"),
-    resent: z
-      .boolean()
-      .describe("Also posts Alertmanager's resend of an alert still firing after an hour"),
-  })
-  .describe(
-    "Which alerts go to a destination. For each destination, the first route that matches decides",
-  )
-  .meta({ id: "NotificationRoute" });
-
-export const formatBody = z
-  .object({
-    id: z.string(),
-    title: z.string().nullable(),
-    subject: z.array(z.string()).nullable(),
-    summary: z.string().nullable(),
-    text: z.string().nullable(),
-    facts: z.array(z.object({ name: z.string(), value: z.string() })).nullable(),
-    links: z.array(z.enum(["runbook", "dashboard", "source"])).nullable(),
-    labels: z.boolean().nullable(),
-  })
-  .describe(
-    "How a card reads: templates with {{labels.x}}, {{annotations.x}} or {{alert.x}}. Null fields come from the default",
-  )
-  .meta({ id: "NotificationFormat" });
 
 const destinationBody = z
   .object({
@@ -202,7 +153,7 @@ export const destinationsBody = z
   .object({ destinations: z.array(healthBody).describe("Every configured destination") })
   .meta({ id: "NotificationDestinations" });
 
-export async function configReply(inbox: Inbox): Promise<z.input<typeof configBody>> {
+export async function configReply(inbox: Inbox): Promise<z.output<typeof configBody>> {
   const config = inbox.notifications.getConfig();
   const editing = await inbox.notificationEditing.editability();
   return {
@@ -266,38 +217,4 @@ export async function checkReply(
       sends: check.destinations.get(id) ?? 0,
     })),
   };
-}
-
-/** A route as the API shows it: each label's condition spelled out. */
-function routeOf(route: NotificationRoute): z.input<typeof routeBody> {
-  return {
-    name: route.name ?? null,
-    enabled: route.enabled !== false,
-    destination: route.destination,
-    format: route.format,
-    severity: route.severity === undefined ? null : [...route.severity],
-    instance: route.instance === undefined ? null : [...route.instance],
-    channel: route.channel === undefined ? null : [...route.channel],
-    match: Object.entries(route.match).map(([label, matcher]) => ({
-      label,
-      ...conditionOf(matcher),
-    })),
-    resolved: route.resolved,
-    resent: route.resent,
-  };
-}
-
-type LabelCondition = Omit<z.input<typeof labelConditionBody>, "label">;
-
-function conditionOf(matcher: NotificationRoute["match"][string]): LabelCondition {
-  if ("present" in matcher) {
-    return { operator: matcher.present ? "present" : "absent", values: [] };
-  }
-  if ("not" in matcher) {
-    return { operator: "notIn", values: [...matcher.not] };
-  }
-  if ("regex" in matcher) {
-    return { operator: "regex", values: [matcher.regex] };
-  }
-  return { operator: "in", values: [...matcher] };
 }

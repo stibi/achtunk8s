@@ -3,7 +3,7 @@ import type { FormatOverrides } from "../domain/notification-message.ts";
 import type { Api, Inbox } from "./api-contract.ts";
 import { errorBody, severity, timestamp } from "./api-schemas.ts";
 import { formatFrom } from "./notification-drafts.ts";
-import { formatBody } from "./notification-schemas.ts";
+import { formatBody } from "./notification-route-schemas.ts";
 
 // Trying the notification routing from the app (ADR 0031): the card a format makes of an
 // alert, and a test card posted to a destination.

@@ -44,8 +44,9 @@ components:
       type: object
       properties:
         name:
-          nullable: true
+          default: null
           description: What the route is for, as written in the config
+          nullable: true
           type: string
         enabled:
           type: boolean
@@ -57,8 +58,9 @@ components:
           type: string
           description: The format's id; default is the built-in one
         severity:
-          nullable: true
+          default: null
           description: "Achtung's severities it takes; null: any"
+          nullable: true
           type: array
           items:
             type: string
@@ -68,14 +70,16 @@ components:
               - info
               - unknown
         instance:
-          nullable: true
+          default: null
           description: "Where the alert arrived; null: any"
+          nullable: true
           type: array
           items:
             type: string
         channel:
-          nullable: true
+          default: null
           description: "Where the alert arrived; null: any"
+          nullable: true
           type: array
           items:
             type: string
@@ -92,13 +96,9 @@ components:
           description: Also posts Alertmanager's resend of an alert still firing after an
             hour
       required:
-        - name
         - enabled
         - destination
         - format
-        - severity
-        - instance
-        - channel
         - match
         - resolved
         - resent
@@ -110,20 +110,25 @@ components:
         id:
           type: string
         title:
+          default: null
           nullable: true
           type: string
         subject:
+          default: null
           nullable: true
           type: array
           items:
             type: string
         summary:
+          default: null
           nullable: true
           type: string
         text:
+          default: null
           nullable: true
           type: string
         facts:
+          default: null
           nullable: true
           type: array
           items:
@@ -137,6 +142,7 @@ components:
               - name
               - value
         links:
+          default: null
           nullable: true
           type: array
           items:
@@ -146,17 +152,11 @@ components:
               - dashboard
               - source
         labels:
+          default: null
           nullable: true
           type: boolean
       required:
         - id
-        - title
-        - subject
-        - summary
-        - text
-        - facts
-        - links
-        - labels
       description: "How a card reads: templates with {{labels.x}}, {{annotations.x}}
         or {{alert.x}}. Null fields come from the default"
     NotificationRoutingDraftInput:
@@ -1193,8 +1193,9 @@ components:
       type: object
       properties:
         name:
-          nullable: true
+          default: null
           description: What the route is for, as written in the config
+          nullable: true
           type: string
         enabled:
           type: boolean
@@ -1206,8 +1207,9 @@ components:
           type: string
           description: The format's id; default is the built-in one
         severity:
-          nullable: true
+          default: null
           description: "Achtung's severities it takes; null: any"
+          nullable: true
           type: array
           items:
             type: string
@@ -1217,14 +1219,16 @@ components:
               - info
               - unknown
         instance:
-          nullable: true
+          default: null
           description: "Where the alert arrived; null: any"
+          nullable: true
           type: array
           items:
             type: string
         channel:
-          nullable: true
+          default: null
           description: "Where the alert arrived; null: any"
+          nullable: true
           type: array
           items:
             type: string
@@ -1259,20 +1263,25 @@ components:
         id:
           type: string
         title:
+          default: null
           nullable: true
           type: string
         subject:
+          default: null
           nullable: true
           type: array
           items:
             type: string
         summary:
+          default: null
           nullable: true
           type: string
         text:
+          default: null
           nullable: true
           type: string
         facts:
+          default: null
           nullable: true
           type: array
           items:
@@ -1286,6 +1295,7 @@ components:
               - name
               - value
         links:
+          default: null
           nullable: true
           type: array
           items:
@@ -1295,6 +1305,7 @@ components:
               - dashboard
               - source
         labels:
+          default: null
           nullable: true
           type: boolean
       required:
@@ -1308,6 +1319,217 @@ components:
         - labels
       description: "How a card reads: templates with {{labels.x}}, {{annotations.x}}
         or {{alert.x}}. Null fields come from the default"
+    NotificationConfigSaved:
+      type: object
+      properties:
+        version:
+          type: string
+          description: The new version, for the next save
+      required:
+        - version
+    NotificationConfigVersionSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        savedAt:
+          type: string
+          format: date-time
+        origin:
+          type: string
+          enum:
+            - app
+            - outside
+          description: "app: saved in the app; outside: a change to the file the server
+            found"
+        savedBy:
+          nullable: true
+          description: Who saved it; null outside the app or without sign-in
+          type: string
+      required:
+        - id
+        - savedAt
+        - origin
+        - savedBy
+    NotificationConfigVersions:
+      type: object
+      properties:
+        versions:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationConfigVersionSummary"
+          description: Newest first, at most 200
+      required:
+        - versions
+    NotificationConfigVersion:
+      type: object
+      properties:
+        id:
+          type: integer
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 9007199254740991
+        savedAt:
+          type: string
+          format: date-time
+        origin:
+          type: string
+          enum:
+            - app
+            - outside
+          description: "app: saved in the app; outside: a change to the file the server
+            found"
+        savedBy:
+          nullable: true
+          description: Who saved it; null outside the app or without sign-in
+          type: string
+        yaml:
+          type: string
+          description: The file as it was
+      required:
+        - id
+        - savedAt
+        - origin
+        - savedBy
+        - yaml
+    NotificationLabel:
+      type: object
+      properties:
+        name:
+          type: string
+        values:
+          type: array
+          items:
+            type: object
+            properties:
+              value:
+                type: string
+              count:
+                type: integer
+                minimum: 0
+                exclusiveMinimum: true
+                maximum: 9007199254740991
+            required:
+              - value
+              - count
+          description: The most frequent first, at most 20
+      required:
+        - name
+        - values
+    NotificationLabels:
+      type: object
+      properties:
+        labels:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationLabel"
+          description: By name
+      required:
+        - labels
+      description: The labels of the alerts that changed in the last 7 days, counted
+        by occurrence
+    NotificationMessage:
+      type: object
+      properties:
+        state:
+          type: string
+          enum:
+            - firing
+            - firing-again
+            - still-firing
+            - resolved
+        severity:
+          type: string
+          enum:
+            - critical
+            - warning
+            - info
+            - unknown
+        title:
+          type: string
+        subject:
+          type: string
+          description: What it is about, e.g. the namespace and the pod
+        summary:
+          nullable: true
+          type: string
+        text:
+          nullable: true
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          nullable: true
+          type: string
+          format: date-time
+        eventAt:
+          type: string
+          format: date-time
+        firedInDay:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: How often it fired in the 24 hours up to this
+        where:
+          type: string
+          description: Where it arrived, e.g. prod / payments
+        facts:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+            required:
+              - name
+              - value
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              title:
+                type: string
+              url:
+                type: string
+            required:
+              - title
+              - url
+        labels:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+            required:
+              - name
+              - value
+          description: Sorted by name; empty when the format leaves them out
+      required:
+        - state
+        - severity
+        - title
+        - subject
+        - summary
+        - text
+        - startsAt
+        - endsAt
+        - eventAt
+        - firedInDay
+        - where
+        - facts
+        - links
+        - labels
+      description: A card's content, in plain text, before Teams draws it
     NotificationDestination:
       type: object
       properties:
@@ -1592,217 +1814,6 @@ components:
           description: Every configured destination
       required:
         - destinations
-    NotificationConfigSaved:
-      type: object
-      properties:
-        version:
-          type: string
-          description: The new version, for the next save
-      required:
-        - version
-    NotificationConfigVersionSummary:
-      type: object
-      properties:
-        id:
-          type: integer
-          minimum: 0
-          exclusiveMinimum: true
-          maximum: 9007199254740991
-        savedAt:
-          type: string
-          format: date-time
-        origin:
-          type: string
-          enum:
-            - app
-            - outside
-          description: "app: saved in the app; outside: a change to the file the server
-            found"
-        savedBy:
-          nullable: true
-          description: Who saved it; null outside the app or without sign-in
-          type: string
-      required:
-        - id
-        - savedAt
-        - origin
-        - savedBy
-    NotificationConfigVersions:
-      type: object
-      properties:
-        versions:
-          type: array
-          items:
-            $ref: "#/components/schemas/NotificationConfigVersionSummary"
-          description: Newest first, at most 200
-      required:
-        - versions
-    NotificationConfigVersion:
-      type: object
-      properties:
-        id:
-          type: integer
-          minimum: 0
-          exclusiveMinimum: true
-          maximum: 9007199254740991
-        savedAt:
-          type: string
-          format: date-time
-        origin:
-          type: string
-          enum:
-            - app
-            - outside
-          description: "app: saved in the app; outside: a change to the file the server
-            found"
-        savedBy:
-          nullable: true
-          description: Who saved it; null outside the app or without sign-in
-          type: string
-        yaml:
-          type: string
-          description: The file as it was
-      required:
-        - id
-        - savedAt
-        - origin
-        - savedBy
-        - yaml
-    NotificationLabel:
-      type: object
-      properties:
-        name:
-          type: string
-        values:
-          type: array
-          items:
-            type: object
-            properties:
-              value:
-                type: string
-              count:
-                type: integer
-                minimum: 0
-                exclusiveMinimum: true
-                maximum: 9007199254740991
-            required:
-              - value
-              - count
-          description: The most frequent first, at most 20
-      required:
-        - name
-        - values
-    NotificationLabels:
-      type: object
-      properties:
-        labels:
-          type: array
-          items:
-            $ref: "#/components/schemas/NotificationLabel"
-          description: By name
-      required:
-        - labels
-      description: The labels of the alerts that changed in the last 7 days, counted
-        by occurrence
-    NotificationMessage:
-      type: object
-      properties:
-        state:
-          type: string
-          enum:
-            - firing
-            - firing-again
-            - still-firing
-            - resolved
-        severity:
-          type: string
-          enum:
-            - critical
-            - warning
-            - info
-            - unknown
-        title:
-          type: string
-        subject:
-          type: string
-          description: What it is about, e.g. the namespace and the pod
-        summary:
-          nullable: true
-          type: string
-        text:
-          nullable: true
-          type: string
-        startsAt:
-          type: string
-          format: date-time
-        endsAt:
-          nullable: true
-          type: string
-          format: date-time
-        eventAt:
-          type: string
-          format: date-time
-        firedInDay:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-          description: How often it fired in the 24 hours up to this
-        where:
-          type: string
-          description: Where it arrived, e.g. prod / payments
-        facts:
-          type: array
-          items:
-            type: object
-            properties:
-              name:
-                type: string
-              value:
-                type: string
-            required:
-              - name
-              - value
-        links:
-          type: array
-          items:
-            type: object
-            properties:
-              title:
-                type: string
-              url:
-                type: string
-            required:
-              - title
-              - url
-        labels:
-          type: array
-          items:
-            type: object
-            properties:
-              name:
-                type: string
-              value:
-                type: string
-            required:
-              - name
-              - value
-          description: Sorted by name; empty when the format leaves them out
-      required:
-        - state
-        - severity
-        - title
-        - subject
-        - summary
-        - text
-        - startsAt
-        - endsAt
-        - eventAt
-        - firedInDay
-        - where
-        - facts
-        - links
-        - labels
-      description: A card's content, in plain text, before Teams draws it
     IgnoredAlertNames:
       type: object
       properties:
