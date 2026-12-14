@@ -1,0 +1,16 @@
+{
+    "versions": [
+        {
+            "id": 12,
+            "savedAt": "2026-12-13T12:00:00.000Z",
+            "origin": "app",
+            "savedBy": "Ada Example"
+        },
+        {
+            "id": 11,
+            "savedAt": "2026-12-12T09:30:00.000Z",
+            "origin": "outside",
+            "savedBy": null
+        }
+    ]
+}

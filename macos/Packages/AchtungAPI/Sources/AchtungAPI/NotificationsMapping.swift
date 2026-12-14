@@ -18,7 +18,11 @@ extension Components.Schemas.NotificationConfig {
             formats: formats.map(\.domain),
             destinations: destinations.map {
                 NotificationDestination(id: $0.id, kind: $0.kind.rawValue)
-            })
+            },
+            yaml: yaml,
+            editing: editing.editable
+                ? .editable(version: editing.version ?? "")
+                : .readOnly(reason: editing.reason ?? "The routing can't be saved now."))
     }
 }
 
@@ -96,6 +100,7 @@ extension Components.Schemas.NotificationCheck {
                     })
             },
             destinations: Dictionary(
-                destinations.map { ($0.id, $0.sends) }, uniquingKeysWith: { first, _ in first }))
+                destinations.map { ($0.id, $0.sends) }, uniquingKeysWith: { first, _ in first }),
+            yaml: yaml)
     }
 }

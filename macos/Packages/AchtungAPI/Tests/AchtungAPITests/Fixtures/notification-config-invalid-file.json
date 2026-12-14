@@ -1,5 +1,6 @@
 {
     "source": "file",
+    "yaml": "routes:\n  - destination: platform\n    enabled: maybe\n",
     "error": "\u2716 Invalid input\n  \u2192 at routes[0].enabled",
     "routes": [
         {

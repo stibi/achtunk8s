@@ -79,6 +79,8 @@ describe("GET /api/notifications/config (ADR 0031)", () => {
     expect(status).toBe(200);
     expect(body).toEqual({
       source: "file",
+      // The stub routing has no file text (saving: test/http/notification-editing.test.ts).
+      yaml: null,
       error: null,
       routes: [
         {

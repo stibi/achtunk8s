@@ -378,8 +378,9 @@ const lifecycle = [
             For people who aren't in the app, the server can post to Teams channels through Workflows webhooks: one card
             per alert when it fires and one when it resolves, never one per repeat. Routes pick alerts by label, severity
             or channel, and a short format picks the words; the server draws the card, coloured by severity, with the
-            affected thing first and the runbook a click away. The app's routing window shows each route as a sentence,
-            what it would have posted this week, and which channels are failing. Proof of concept.
+            affected thing first and the runbook a click away. The app edits the routes as sentences, shows what each
+            would have posted this week and its card before you save, keeps the history of every change, and shows which
+            channels are failing. Proof of concept.
           </p>
           <p class="more"><a href={adr("0030", "teams-notifications")}>ADR 0030: Teams notifications</a></p>
         </article>
@@ -404,11 +405,10 @@ const lifecycle = [
       <ol class="roadmap">
         <li class="roadmap-item">
           <span class="status in-progress">In progress</span>
-          <h3>Edit Teams routing in the app</h3>
+          <h3>Route an alert to Teams from the alert</h3>
           <p>
-            The routing window shows where alerts go and how each Teams channel is doing. Next: change a route as a
-            sentence, see what it would have posted this week before saving, preview the card, and keep the history of
-            every change, written back to the server's config.
+            Routes are edited in the app now, with a preview, a review and the history. Next: "Send alerts like this
+            to…" in an alert's details, which opens a new route filled in from the alert.
           </p>
         </li>
         <li class="roadmap-item">

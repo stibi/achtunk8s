@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { crashLoop, deliver, getJson, targetDown } from "../api.ts";
 import { appWithDatabase } from "../app.ts";
-import { routingFile } from "../routing-file.ts";
+import { firstRouting, routingFile } from "../routing-file.ts";
 import { signIn } from "../sign-in.ts";
 
 // Saving the chat notification routing from the app, and its history (ADR 0031).
@@ -65,6 +65,7 @@ describe("PUT /api/notifications/config (ADR 0031)", () => {
     const { app, save, kubernetes } = await setUp();
     const before = await getJson(app, "/api/notifications/config");
     expect(before.body.editing).toEqual({ editable: true, version: "100", reason: null });
+    expect(before.body.yaml).toBe(firstRouting);
 
     const response = await save({ baseVersion: "100", routing: draft });
 
@@ -92,6 +93,7 @@ routes:
     expect(after.body.routes).toEqual(draft.routes);
     expect(after.body.formats).toEqual(draft.formats);
     expect(after.body.editing.version).toBe("101");
+    expect(after.body.yaml).toBe(kubernetes.data["notifications.yaml"]);
 
     const history = await getJson(app, "/api/notifications/config/versions");
     expect(history.body.versions).toEqual([
@@ -181,6 +183,9 @@ describe("POST /api/notifications/check with a draft (ADR 0031)", () => {
 
     const inUse = (await check({})).json();
     const none = (await check({ yaml: "routes: []" })).json();
+    // What a save would write, to compare; none for the routing in use.
+    expect(none.yaml).toBe("routes: []\n");
+    expect(inUse.yaml).toBeNull();
     const drafted = (
       await check({ routing: { ...draft, routes: [{ ...draft.routes[0], match: [] }] } })
     ).json();

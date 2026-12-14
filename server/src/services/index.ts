@@ -16,9 +16,8 @@ import {
 import { ingestNotification } from "./ingest.ts";
 import type { IrmHeartbeats } from "./irm-heartbeats.ts";
 import { getOccurrenceGraph, type Metrics } from "./metrics.ts";
-import type { NotificationConfigView } from "./notification-config.ts";
 import { type NotificationEditing, notificationEditingFor } from "./notification-editing.ts";
-import { type DestinationInfo, notificationServicesFor } from "./notifications.ts";
+import { type NotificationSources, notificationServicesFor } from "./notifications.ts";
 import { cancelOccurrenceReminder, remindDue, setOccurrenceReminder } from "./reminders.ts";
 import { getIgnoredAlertNames, setIgnoredAlertNames } from "./settings.ts";
 import { type Silences, silenceOccurrence, unsilenceOccurrence } from "./silences.ts";
@@ -111,9 +110,7 @@ export function servicesFor(
     // Reading the notification routing (ADR 0031).
     notifications: notificationServicesFor(
       db,
-      notifications.config,
-      notifications.destinations,
-      notifications.heldUntil,
+      { sendTest: async () => ({ kind: "unknown" }), ...notifications },
       now,
     ),
     // Saving it and its history (ADR 0031); read only unless main.ts wires the ConfigMap.
@@ -121,12 +118,13 @@ export function servicesFor(
   };
 }
 
-/** The notification routing as it is now, the destinations (never their URLs), and pacing. */
-export interface NotificationMonitors {
-  readonly config: NotificationConfigView;
-  readonly destinations: readonly DestinationInfo[];
-  /** Until when a destination gets nothing; the delivery sweep knows. */
-  readonly heldUntil: (destination: string) => Date | null;
+/**
+ * The notification routing as it is now, the destinations (never their URLs), and the
+ * delivery sweep's pacing; without `sendTest`, no destination takes a test card.
+ */
+export interface NotificationMonitors
+  extends Omit<NotificationSources, "sendTest">,
+    Partial<Pick<NotificationSources, "sendTest">> {
   /** Saving the routing from the app; read only when absent. */
   readonly editing?: NotificationEditing;
 }

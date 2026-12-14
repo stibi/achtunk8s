@@ -116,7 +116,7 @@ function matcherOf(
   }
 }
 
-function formatFrom(format: z.output<typeof formatBody>): FormatOverrides {
+export function formatFrom(format: z.output<typeof formatBody>): FormatOverrides {
   const fields = { ...format, id: undefined };
   return Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== null && value !== undefined),

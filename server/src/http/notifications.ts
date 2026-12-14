@@ -62,11 +62,11 @@ export function registerNotificationRoutes(api: Api, inbox: Inbox): void {
         return checkReply(inbox);
       }
       const draft = draftOf(request.body);
-      const routing = draft.ok ? inbox.notificationEditing.routingOf(draft.draft) : draft;
-      if (!routing.ok) {
-        return reply.code(422).send({ error: routing.error });
+      const checked = draft.ok ? inbox.notificationEditing.checked(draft.draft) : draft;
+      if (!checked.ok) {
+        return reply.code(422).send({ error: checked.error });
       }
-      return checkReply(inbox, routing.value.routes);
+      return checkReply(inbox, { routes: checked.routing.routes, yaml: checked.text });
     },
   );
 }

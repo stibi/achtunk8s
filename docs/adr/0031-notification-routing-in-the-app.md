@@ -84,24 +84,31 @@ Client routes, so they need a device token (ADR 0028). None returns a webhook UR
 
 - `GET /api/notifications/config`: the config, its version, where it comes from (`file`,
   `env`, none), whether it can be saved and why not, and the current error if the file is
-  invalid. Whether it can be saved and its version are in `editing`.
+  invalid. Whether it can be saved and its version are in `editing`; the file's text,
+  as the server reads it, is in `yaml`.
 - `PUT /api/notifications/config`: the new config and the version it is based on, either
   as routes and formats in the shape `GET` returns or as the file's YAML. 422 with the
   field and the reason, 409 on a conflict, 403 when it can't be saved, 502 when
   Kubernetes refuses.
 - `POST /api/notifications/check`: a config to try without saving (either shape), or none
-  for the one in use. 422 when it wouldn't load; else, per route and per destination, the
+  for the one in use. 422 when it wouldn't load; else the file a save would write (`yaml`,
+  for a draft) and, per route and per destination, the
   alerts it would have sent in the last 7 days: the count, how many an earlier route took,
   and the latest few occurrences. It replays the matcher over the
   `fired` and `reopened` events of those days, with ADR 0030's rule that the first
   matching route decides per destination.
-- `POST /api/notifications/preview`: the card a format builds for a given occurrence,
-  firing or resolved, as `notify:preview` prints it.
+- `POST /api/notifications/preview`: what a format puts on the card for a given
+  occurrence, firing or resolved: the state, severity, title, subject, summary, text,
+  facts, links and labels that `notify:preview` builds its card from. The app draws them
+  natively; Adaptive Card JSON would need a renderer. A draft's formats may come with it,
+  so an unsaved format previews too.
 - `GET /api/notifications/destinations`: each destination's id and kind, its last post and
   outcome, its sent, failed, skipped and given-up counts in 24 hours, and whether it is
   held by `Retry-After` or pacing.
 - `POST /api/notifications/destinations/{id}/test`: posts a card for a made-up alert, marked
-  as a test, to that destination. It counts against the destination's pacing.
+  as a test and naming who sent it, to that destination. It counts against the
+  destination's pacing; 409 while the destination is held, 502 with the outcome when the
+  post fails (never the URL).
 - `GET /api/notifications/labels`: label names and their most frequent values over the last
   7 days, for autocomplete.
 - `GET /api/notifications/config/versions` and `…/versions/{id}`: the history.
@@ -114,15 +121,17 @@ already has a Notifications section, for the Mac's own banners):
 - **A sidebar** of destinations (with a health dot and the last post), routes in their
   order, formats and the history.
 - **A route reads as a sentence**: "Send alerts that arrive at *onprem / legal-machine*
-  and *severity is critical* to *teams-test* as a *default* card". Each part is a token
-  to click; label names and values autocomplete from `labels`. Routes reorder by drag and
-  turn off with a switch.
+  and *severity is critical* to *teams-test* as a *default* card". Editing keeps the
+  sentence, with a field, checkbox or menu in place of each part; label names and values
+  come from `labels`. Edit in the toolbar starts on a copy, nothing changes until it is
+  saved. Routes reorder by drag, turn off with a switch, and are added, duplicated (off)
+  and deleted in the sidebar.
 - **What it would have sent** sits under the route while it is edited (from `check`): the
   count over 7 days and the latest alerts, so a route that is too wide or never matches
   shows before it is saved.
 - **The card preview** of the latest matching alert (from `preview`).
 - **Review before saving**: the YAML diff and how each destination's weekly count changes.
-- **A YAML tab** edits the same file directly, with the same checks.
+- **Edit as YAML…** edits the same file directly, with the same checks and review.
 - **"Send alerts like this to…"** in an alert's detail opens a new route filled in with the
   alert's instance, channel and name.
 - **Send a test card** to a destination, after a confirmation.
@@ -143,5 +152,5 @@ already has a Notifications section, for the Mac's own banners):
   undoes it.
 - **Build order**, each step useful alone: (1, done) the file and reloading, no app change;
   (2, done) the read-only API and window: destinations, routes, `check` counts; (3a, done)
-  the server's saving, history, `check` of a draft and `labels`; (3b) the app's editor and
-  history, with `preview` and the test card; (4) "Send alerts like this to…".
+  the server's saving, history, `check` of a draft and `labels`; (3b, done) the app's
+  editor and history, with `preview` and the test card; (4) "Send alerts like this to…".

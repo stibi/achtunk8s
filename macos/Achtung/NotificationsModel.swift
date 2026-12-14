@@ -3,8 +3,8 @@ import AchtungDomain
 import Foundation
 
 /// The Notifications window's data (ADR 0031), from the server at `baseURL`: the routing the
-/// server uses, each destination's health and what the routes would have posted in the last
-/// 7 days. Read only: the routes are edited in the server's config for now.
+/// server uses, each destination's health, what the routes would have posted in the last
+/// 7 days and the routing's history. Editing happens in `editor`, saving in the review sheet.
 @Observable @MainActor
 final class NotificationsModel {
     /// How often the window rereads while it is open: the server rereads its file every
@@ -15,6 +15,10 @@ final class NotificationsModel {
     /// By destination id.
     private(set) var health: [String: DestinationHealth] = [:]
     private(set) var check: RoutingCheck?
+    /// Newest first; empty when the server keeps none.
+    private(set) var versions: [ConfigVersion] = []
+    /// The routes being edited; nil while the window only shows them.
+    private(set) var editor: RoutingEditor?
     /// Why the last reload failed; nil once one succeeds. What loaded before stays.
     private(set) var problem: ServerError?
     private(set) var isLoading = false
@@ -50,9 +54,77 @@ final class NotificationsModel {
                 newHealth.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             self.check = newCheck
             problem = nil
+            await reloadVersions()
         } catch {
             guard !Task.isCancelled else { return }
             problem = error
+        }
+    }
+
+    /// The history is extra: a server without it still shows the routing, and a failed read
+    /// keeps the list it had rather than emptying it.
+    private func reloadVersions() async {
+        do throws(ServerError) {
+            versions = try await server.notificationConfigVersions()
+        } catch .notFound {
+            versions = []
+        } catch {
+            return
+        }
+    }
+
+    /// Starts editing a copy of the routing, when the server can save it.
+    func startEditing() {
+        guard editor == nil, let config, let draft = RoutingDraft(config: config) else { return }
+        let editor = RoutingEditor(draft: draft, server: server)
+        self.editor = editor
+        Task { await editor.start() }
+    }
+
+    /// Drops the copy, saved or not.
+    func stopEditing() {
+        editor = nil
+    }
+
+    /// What `change` would have posted, and the file a save would write.
+    func review(_ change: RoutingChange) async -> Result<RoutingCheck, ServerError> {
+        let server = server
+        return await Self.result { () async throws(ServerError) in
+            try await server.checkNotificationRouting(change)
+        }
+    }
+
+    /// Saves `change`; once saved, editing ends and the window reads the new routing.
+    func save(_ change: RoutingChange, baseVersion: String) async -> Result<
+        SaveOutcome, ServerError
+    > {
+        let server = server
+        let outcome = await Self.result { () async throws(ServerError) in
+            try await server.saveNotificationConfig(change, baseVersion: baseVersion)
+        }
+        if case .success(.saved) = outcome {
+            // The new version, not one a refresh already in flight reads; editing ends
+            // once it is here, so the window selects the saved route in it.
+            while isLoading { try? await Task.sleep(for: .milliseconds(100)) }
+            await reload()
+            editor = nil
+        }
+        return outcome
+    }
+
+    /// The file as it was in `version`.
+    func file(of version: ConfigVersion) async -> Result<String, ServerError> {
+        let server = server
+        return await Self.result { () async throws(ServerError) in
+            try await server.notificationConfigFile(version: version.id)
+        }
+    }
+
+    /// Posts a test card to `destination` now.
+    func sendTestCard(to destination: String) async -> Result<TestCardOutcome, ServerError> {
+        let server = server
+        return await Self.result { () async throws(ServerError) in
+            try await server.sendTestCard(to: destination)
         }
     }
 

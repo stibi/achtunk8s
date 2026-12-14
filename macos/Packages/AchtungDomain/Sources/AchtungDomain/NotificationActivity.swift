@@ -67,11 +67,14 @@ public struct RoutingCheck: Sendable, Hashable {
     public let routes: [RouteActivity]
     /// Firings each destination would have got, by its id.
     public let destinations: [String: Int]
+    /// For a draft: the file a save would write. Nil for the routing in use.
+    public let yaml: String?
 
     public init(
         firings: Int, truncated: Bool, routes: [RouteActivity],
-        destinations: [String: Int]
+        destinations: [String: Int], yaml: String? = nil
     ) {
+        self.yaml = yaml
         self.firings = firings
         self.truncated = truncated
         self.routes = routes

@@ -1352,6 +1352,11 @@ components:
             - none
           description: "file: NOTIFICATIONS_FILE, reread while the server runs; env:
             NOTIFICATIONS, fixed until a restart; none: no routing"
+        yaml:
+          nullable: true
+          description: The file the routing in use came from; null when it comes from
+            NOTIFICATIONS or nowhere
+          type: string
         error:
           nullable: true
           description: "Why the file isn't used now: the server keeps the last good
@@ -1375,6 +1380,7 @@ components:
           $ref: "#/components/schemas/NotificationEditability"
       required:
         - source
+        - yaml
         - error
         - routes
         - formats
@@ -1551,6 +1557,11 @@ components:
           type: boolean
           description: True when the window held more firings than were looked at; the
             newest were
+        yaml:
+          nullable: true
+          description: The draft as a save would write it, to compare with the config's;
+            null without one
+          type: string
         routes:
           type: array
           items:
@@ -1566,6 +1577,7 @@ components:
         - until
         - firings
         - truncated
+        - yaml
         - routes
         - destinations
       description: "What the routing would have posted for the alerts that fired in
@@ -1692,6 +1704,105 @@ components:
         - labels
       description: The labels of the alerts that changed in the last 7 days, counted
         by occurrence
+    NotificationMessage:
+      type: object
+      properties:
+        state:
+          type: string
+          enum:
+            - firing
+            - firing-again
+            - still-firing
+            - resolved
+        severity:
+          type: string
+          enum:
+            - critical
+            - warning
+            - info
+            - unknown
+        title:
+          type: string
+        subject:
+          type: string
+          description: What it is about, e.g. the namespace and the pod
+        summary:
+          nullable: true
+          type: string
+        text:
+          nullable: true
+          type: string
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          nullable: true
+          type: string
+          format: date-time
+        eventAt:
+          type: string
+          format: date-time
+        firedInDay:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+          description: How often it fired in the 24 hours up to this
+        where:
+          type: string
+          description: Where it arrived, e.g. prod / payments
+        facts:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+            required:
+              - name
+              - value
+        links:
+          type: array
+          items:
+            type: object
+            properties:
+              title:
+                type: string
+              url:
+                type: string
+            required:
+              - title
+              - url
+        labels:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+            required:
+              - name
+              - value
+          description: Sorted by name; empty when the format leaves them out
+      required:
+        - state
+        - severity
+        - title
+        - subject
+        - summary
+        - text
+        - startsAt
+        - endsAt
+        - eventAt
+        - firedInDay
+        - where
+        - facts
+        - links
+        - labels
+      description: A card's content, in plain text, before Teams draws it
     IgnoredAlertNames:
       type: object
       properties:
@@ -1951,6 +2062,13 @@ components:
         - alerts
         - new
         - resolved
+    NotificationTestSent:
+      type: object
+      properties:
+        outcome:
+          type: string
+      required:
+        - outcome
 paths:
   /ingest/alertmanager/{instance}/{channel}:
     post:
@@ -3158,6 +3276,109 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NotificationLabels"
+  /api/notifications/preview:
+    post:
+      operationId: previewNotification
+      summary: The card a format makes of an alert, without posting it
+      tags:
+        - client
+      description: "422: the format isn't defined, or the formats wouldn't load. 404:
+        no such occurrence."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                occurrenceId:
+                  type: integer
+                  minimum: 0
+                  exclusiveMinimum: true
+                  maximum: 9007199254740991
+                format:
+                  type: string
+                  description: The format's id; default is the built-in one, unless defined
+                resolved:
+                  type: boolean
+                  description: The resolve's card instead of the firing's
+                formats:
+                  description: Formats being edited, in place of the config's
+                  maxItems: 100
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/NotificationFormatInput"
+              required:
+                - occurrenceId
+                - format
+                - resolved
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationMessage"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+  /api/notifications/destinations/{id}/test:
+    post:
+      operationId: sendNotificationTest
+      summary: Post a test card to a destination now
+      tags:
+        - client
+      description: "A made-up alert in the default format that says it is a test. It
+        counts against the destination's pacing and isn't retried. 409: the
+        destination is held (Retry-After or pacing). 502: Teams refused it or
+        couldn't be reached. Send an empty object."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {}
+      parameters:
+        - schema:
+            type: string
+          in: path
+          name: id
+          required: true
+      responses:
+        "200":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationTestSent"
+        "404":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "502":
+          description: Default Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
   /api/occurrences/{id}/handovers:
     post:
       operationId: createHandover

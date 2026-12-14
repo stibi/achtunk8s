@@ -10,7 +10,12 @@ import {
   retryDelivery,
 } from "../db/deliveries.ts";
 import { findOccurrence } from "../db/queries.ts";
-import { type FormatOverrides, formatOf, messageOf } from "../domain/notification-message.ts";
+import {
+  type FormatOverrides,
+  formatOf,
+  messageOf,
+  type NotifiedOccurrence,
+} from "../domain/notification-message.ts";
 
 /** Where notifications go, by id (ADR 0030). The URL is a credential: never log it. */
 type Destination = { readonly kind: "teams-webhook"; readonly url: string };
@@ -89,6 +94,27 @@ export function deliveriesFrom(
       const until = pace.heldUntil(destination, now().getTime());
       return until === null ? null : new Date(until);
     },
+    /**
+     * Posts a test card to `destination` now, from the app (ADR 0031), in the default
+     * format. It counts against the pacing and isn't retried; `by` is who asked.
+     */
+    sendTest: async (destination: string, by: string | null): Promise<TestCardResult> => {
+      const target = settings.destinations.get(destination);
+      if (target === undefined) {
+        return { kind: "unknown" };
+      }
+      const at = now();
+      const held = pace.heldUntil(destination, at.getTime());
+      if (held !== null) {
+        return { kind: "held", until: new Date(held) };
+      }
+      pace.posted(destination, at.getTime());
+      const outcome = await post(target, teamsMessageOf(messageOf(formatOf({}), testCard(at, by))));
+      if (outcome.kind === "retry" && outcome.retryAfterMs !== null) {
+        pace.throttle(destination, at.getTime() + Math.min(outcome.retryAfterMs, maxRetryAfterMs));
+      }
+      return { kind: outcome.kind === "sent" ? "sent" : "failed", outcome: outcome.reason };
+    },
     /** Sends what is due; returns what happened to each, in order. */
     sweep: async (): Promise<DeliveryResult[]> => {
       const results: DeliveryResult[] = [];
@@ -104,6 +130,31 @@ export function deliveriesFrom(
         results.push({ id, occurrenceId, destination, kind, attempt, ...ending });
       }
     },
+  };
+}
+
+/** How a test card went; names no URL. */
+export type TestCardResult =
+  | { readonly kind: "sent" | "failed"; readonly outcome: string }
+  | { readonly kind: "held"; readonly until: Date }
+  | { readonly kind: "unknown" };
+
+/** A made-up alert that says what it is. */
+function testCard(at: Date, by: string | null): NotifiedOccurrence {
+  return {
+    kind: "fired",
+    severity: "info",
+    title: "Achtung test card",
+    summary: `${by === null ? "Sent" : `${by} sent this`} from Achtung to check this channel. Nothing is wrong.`,
+    labels: { alertname: "AchtungTestCard" },
+    annotations: {},
+    links: [],
+    instance: "achtung",
+    channel: "test",
+    startsAt: at,
+    endsAt: null,
+    eventAt: at,
+    firedInDay: 1,
   };
 }
 

@@ -1,0 +1,26 @@
+{
+    "labels": [
+        {
+            "name": "alertname",
+            "values": [
+                {
+                    "value": "KubePodCrashLooping",
+                    "count": 4
+                },
+                {
+                    "value": "TargetDown",
+                    "count": 1
+                }
+            ]
+        },
+        {
+            "name": "namespace",
+            "values": [
+                {
+                    "value": "example-prod",
+                    "count": 5
+                }
+            ]
+        }
+    ]
+}

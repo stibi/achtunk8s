@@ -73,11 +73,14 @@ export const unusedServices: Services = {
     },
     listDestinations: unused,
     labels: unused,
+    preview: unused,
+    sendTest: unused,
     check: unused,
   },
   notificationEditing: {
     editability: unused,
-    routingOf: () => {
+    yaml: () => null,
+    checked: () => {
       throw new Error("this test uses no services");
     },
     save: unused,

@@ -1,4 +1,5 @@
 import type { Database } from "../db/client.ts";
+import { firedInDay } from "../db/deliveries.ts";
 import {
   type DestinationRecord,
   destinationRecords,
@@ -6,12 +7,20 @@ import {
   labelValues,
   pastFirings,
 } from "../db/notification-activity.ts";
+import { findOccurrence } from "../db/queries.ts";
 import {
   type PastFiring,
   type RoutingActivity,
   routingActivity,
 } from "../domain/notification-activity.ts";
+import {
+  type FormatOverrides,
+  formatOf,
+  messageOf,
+  type NotificationMessage,
+} from "../domain/notification-message.ts";
 import type { NotificationRoute } from "../domain/notification-route.ts";
+import type { TestCardResult } from "./deliveries.ts";
 import type {
   NotificationConfigStatus,
   NotificationConfigView,
@@ -19,7 +28,7 @@ import type {
 } from "./notification-config.ts";
 
 /** A destination as the API shows it: its id and kind, never its URL (ADR 0030). */
-export interface DestinationInfo {
+interface DestinationInfo {
   readonly id: string;
   readonly kind: "teams-webhook";
 }
@@ -48,6 +57,16 @@ export interface RoutingCheck extends RoutingActivity {
   readonly truncated: boolean;
 }
 
+/** The routing, the destinations (never their URLs), and the delivery sweep's view. */
+export interface NotificationSources {
+  readonly config: NotificationConfigView;
+  readonly destinations: readonly DestinationInfo[];
+  /** Until when a destination gets nothing; the delivery sweep knows. */
+  readonly heldUntil: (destination: string) => Date | null;
+  /** Posts a test card through the delivery sweep's pacing. */
+  readonly sendTest: (destination: string, by: string | null) => Promise<TestCardResult>;
+}
+
 /** The window `check` replays, and how much of it. */
 const checkWindowMs = 7 * 24 * 60 * 60_000;
 const maxFirings = 20_000;
@@ -61,12 +80,12 @@ const valuesPerLabel = 20;
  */
 export function notificationServicesFor(
   db: Database,
-  config: NotificationConfigView,
-  destinations: readonly DestinationInfo[],
-  heldUntil: (destination: string) => Date | null,
+  { config, destinations, heldUntil, sendTest }: NotificationSources,
   now: () => Date,
 ) {
   return {
+    /** Posts a test card to the destination now (ADR 0031); `by` is who asked. */
+    sendTest,
     getConfig: (): NotificationConfigReport => ({
       ...config.current(),
       ...config.status(),
@@ -92,6 +111,30 @@ export function notificationServicesFor(
     /** The labels of recent alerts, for writing a route in the app. */
     labels: (): Promise<LabelValues[]> =>
       labelValues(db, new Date(now().getTime() - checkWindowMs), valuesPerLabel),
+    /**
+     * The message `format` makes of the occurrence, firing or resolved, as the sweep would
+     * post it; null when there is no such occurrence.
+     */
+    preview: async (
+      occurrenceId: number,
+      format: FormatOverrides,
+      kind: "fired" | "resolved",
+    ): Promise<NotificationMessage | null> => {
+      // As nobody, like the sweep: a chat sees the shared state (ADR 0028).
+      const occurrence = await findOccurrence(db, occurrenceId, null);
+      if (occurrence === null) {
+        return null;
+      }
+      const endsAt = kind === "resolved" ? (occurrence.endsAt ?? now()) : null;
+      const eventAt = endsAt ?? occurrence.startsAt;
+      return messageOf(formatOf(format), {
+        ...occurrence,
+        kind,
+        endsAt,
+        eventAt,
+        firedInDay: await firedInDay(db, occurrenceId, eventAt),
+      });
+    },
     /** What `routes` (the ones in use by default) would have posted over the window. */
     check: async (
       routes: readonly NotificationRoute[] = config.current().routes,

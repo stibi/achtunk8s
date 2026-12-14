@@ -94,6 +94,7 @@ const notifications = {
   // Ids and kinds only: a URL is a credential and never leaves the server.
   destinations: [...destinations].map(([id, { kind }]) => ({ id, kind })),
   heldUntil: deliveries.heldUntil,
+  sendTest: deliveries.sendTest,
   editing: notificationEditing,
 };
 const services = servicesFor(db, {

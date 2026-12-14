@@ -35,7 +35,7 @@ struct RouteDetail: View {
     @ViewBuilder private var activitySection: some View {
         Text("Last 7 days").font(.headline)
         if let activity {
-            Text(activitySummary(activity))
+            Text(activity.summary(to: route.destination))
                 .foregroundStyle(activity.sends == 0 ? .orange : .primary)
             if !activity.latest.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -49,21 +49,6 @@ struct RouteDetail: View {
             }
         } else {
             ProgressView().controlSize(.small)
-        }
-    }
-
-    private func activitySummary(_ activity: RouteActivity) -> String {
-        switch (activity.sends, activity.shadowed) {
-        case (0, 0):
-            "It matched no alert. Check its conditions against the alerts' labels."
-        case (0, let shadowed):
-            "It matched \(shadowed) alerts, but an earlier route to \(route.destination) "
-                + "posted each of them first."
-        case (let sends, 0):
-            "It would have posted \(sends) firing cards to \(route.destination)."
-        case (let sends, let shadowed):
-            "It would have posted \(sends) firing cards to \(route.destination). It also "
-                + "matched \(shadowed) that an earlier route to \(route.destination) took."
         }
     }
 
@@ -141,5 +126,23 @@ struct PastFiringRow: View {
         }
         .buttonStyle(.plain)
         .help("Open the alert")
+    }
+}
+
+extension RouteActivity {
+    /// What the route did in the last 7 days, in a sentence.
+    func summary(to destination: String) -> String {
+        switch (sends, shadowed) {
+        case (0, 0):
+            "It matched no alert. Check its conditions against the alerts' labels."
+        case (0, let shadowed):
+            "It matched \(shadowed) alerts, but an earlier route to \(destination) "
+                + "posted each of them first."
+        case (let sends, 0):
+            "It would have posted \(sends) firing cards to \(destination)."
+        case (let sends, let shadowed):
+            "It would have posted \(sends) firing cards to \(destination). It also "
+                + "matched \(shadowed) that an earlier route to \(destination) took."
+        }
     }
 }

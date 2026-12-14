@@ -71,6 +71,12 @@ export const configBody = z
       .describe(
         "file: NOTIFICATIONS_FILE, reread while the server runs; env: NOTIFICATIONS, fixed until a restart; none: no routing",
       ),
+    yaml: z
+      .string()
+      .nullable()
+      .describe(
+        "The file the routing in use came from; null when it comes from NOTIFICATIONS or nowhere",
+      ),
     error: z
       .string()
       .nullable()
@@ -156,6 +162,12 @@ export const checkBody = z
     truncated: z
       .boolean()
       .describe("True when the window held more firings than were looked at; the newest were"),
+    yaml: z
+      .string()
+      .nullable()
+      .describe(
+        "The draft as a save would write it, to compare with the config's; null without one",
+      ),
     routes: z
       .array(
         z
@@ -195,6 +207,7 @@ export async function configReply(inbox: Inbox): Promise<z.input<typeof configBo
   const editing = await inbox.notificationEditing.editability();
   return {
     source: config.source,
+    yaml: inbox.notificationEditing.yaml(),
     error: config.error,
     routes: config.routes.map(routeOf),
     formats: [...config.formats].map(([id, format]) => ({
@@ -226,15 +239,16 @@ export async function destinationsReply(inbox: Inbox): Promise<z.input<typeof de
 
 export async function checkReply(
   inbox: Inbox,
-  routes?: readonly NotificationRoute[],
+  draft?: { readonly routes: readonly NotificationRoute[]; readonly yaml: string },
 ): Promise<z.input<typeof checkBody>> {
-  const check = await inbox.notifications.check(routes);
+  const check = await inbox.notifications.check(draft?.routes);
   const named = inbox.notifications.getConfig().destinations.map(({ id }) => id);
   return {
     since: check.since.toISOString(),
     until: check.until.toISOString(),
     firings: check.firings,
     truncated: check.truncated,
+    yaml: draft?.yaml ?? null,
     routes: check.routes.map(({ sends, shadowed, latest }) => ({
       sends,
       shadowed,

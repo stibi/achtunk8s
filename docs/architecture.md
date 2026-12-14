@@ -927,7 +927,15 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   in order with what they did in 7 days (`RouteActivity.verdict`), and the formats. A
   route reads as a sentence (`NotificationRoute.filters`), and an alert it would have
   posted opens in the main window. A destination is green only when cards went out and none
-  failed or waits for a retry. Read only: the routes change in the server's file.
+  failed or waits for a retry. When `editing` says the server can save, Edit starts a
+  `RoutingEditor` on a `RoutingDraft` (AchtungDomain), a copy whose routes keep an id
+  through reorders; each change is checked against the server 600 ms after the last one
+  (`check` with the draft), and the route's latest alert previews as a card (`preview`,
+  drawn by `NotificationCardPreview`). Review & Save shows the per-destination counts
+  before and after and a diff of the file (`DiffLine`, folded like `git diff`) before the
+  `PUT`; a conflict asks for a reload. The History section lists the versions; one opens
+  as a diff against the routing in use and restores through the same review. A
+  destination can be sent a test card.
 - The change stream (ADR 0019): `AppModel` keeps the server's `GET /api/events` open
   (`ChangeStream`). `AchtungServer.followChanges` in AchtungAPI reads it with
   OpenAPIRuntime's Server-Sent Events decoder and reconnects when it ends, when

@@ -1,9 +1,10 @@
 import AchtungDomain
 import Foundation
 
-// Chat notification routing (ADR 0030, 0031), read only: the config the server uses, each
+// Chat notification routing (ADR 0030, 0031): the config the server uses, each
 // destination's health, and what the routes would have posted in the last 7 days. A 404 is
-// a server older than this, whose answer for a path it doesn't know looks the same.
+// a server older than this, whose answer for a path it doesn't know looks the same. Saving
+// and the history: AchtungServer+NotificationEditing.swift.
 
 extension AchtungServer {
     /// The routing as the server uses it now.
@@ -34,15 +35,20 @@ extension AchtungServer {
         }
     }
 
-    /// What the current routes would have posted for the alerts that fired in the last
-    /// 7 days.
-    public func checkNotificationRouting() async throws(ServerError) -> RoutingCheck {
-        try await call {
-            switch try await client.checkNotificationRouting(body: .json(.init())) {
+    /// What the routes would have posted for the alerts that fired in the last 7 days: the
+    /// ones in use, or `change` without saving it. A change that wouldn't load is rejected
+    /// with the field and why.
+    public func checkNotificationRouting(_ change: RoutingChange? = nil) async throws(ServerError)
+        -> RoutingCheck
+    {
+        let fields = change?.fields
+        let body = Operations.CheckNotificationRouting.Input.Body.JsonPayload(
+            routing: fields?.routing.map { .init(value1: $0) }, yaml: fields?.yaml)
+        return try await call {
+            switch try await client.checkNotificationRouting(body: .json(body)) {
             case .ok(let response):
                 return try response.body.json.domain()
             case .unprocessableContent(let response):
-                // Only a draft can be invalid, and this sends none.
                 throw ServerError.rejected(try response.body.json.error)
             case .undocumented(404, _):
                 throw ServerError.notFound(Self.noNotifications)
@@ -52,6 +58,6 @@ extension AchtungServer {
         }
     }
 
-    private static let noNotifications =
+    static let noNotifications =
         "The server is older than this app and can't show its notification routing yet."
 }

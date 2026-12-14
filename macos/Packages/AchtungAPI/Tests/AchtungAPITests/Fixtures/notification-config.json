@@ -1,5 +1,6 @@
 {
     "source": "file",
+    "yaml": "routes:\n  - name: Crash loops in prod\n    destination: platform\n",
     "error": null,
     "routes": [
         {

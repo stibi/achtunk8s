@@ -3,6 +3,7 @@
     "until": "2026-12-13T15:05:45.670Z",
     "firings": 2,
     "truncated": false,
+    "yaml": null,
     "routes": [
         {
             "sends": 1,

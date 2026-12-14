@@ -1,12 +1,13 @@
 import AchtungDomain
 import SwiftUI
 
-/// The right side of the Notifications window: the selected destination, route or format,
-/// or an overview. An invalid config file shows above it.
+/// The right side of the Notifications window: the selected destination, route, format or
+/// version, a route being edited, or an overview. An invalid config file shows above it.
 struct NotificationsDetail: View {
     let app: AppModel
     let model: NotificationsModel
     @Binding var selection: NotificationsSelection?
+    @Binding var review: RoutingReviewRequest?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,12 +40,24 @@ struct NotificationsDetail: View {
                 )
                 // A fresh one per route, so an error opening an alert stays with its route.
                 .id(index)
+            case .draftRoute(let id):
+                if let editor = model.editor {
+                    RouteEditor(app: app, editor: editor, id: id, config: config)
+                        .id(id)
+                }
+            case .version(let id):
+                if let version = model.versions.first(where: { $0.id == id }) {
+                    VersionDetail(model: model, version: version, review: $review)
+                        .id(id)
+                }
             case .destination(let id):
                 if let destination = config.destinations.first(where: { $0.id == id }) {
                     DestinationDetail(
-                        destination: destination, health: model.health[id],
+                        model: model, destination: destination, health: model.health[id],
                         sends: model.check?.destinations[id], routes: model.routes(to: id),
-                        selection: $selection)
+                        selection: $selection
+                    )
+                    .id(id)
                 }
             case .format(let id):
                 FormatDetail(
@@ -116,27 +129,33 @@ struct NotificationsOverview: View {
                 }
             }
             Divider()
-            Label(changeHint, systemImage: "pencil.slash")
-                .foregroundStyle(.secondary)
+            Label(
+                changeHint,
+                systemImage: config.editing.version == nil ? "pencil.slash" : "pencil"
+            )
+            .foregroundStyle(.secondary)
         }
     }
 
     private var changeHint: String {
-        switch config.source {
-        case .file:
-            "Routes are read only here for now. Change them in the server's notifications "
-                + "file (NOTIFICATIONS_FILE): the server applies a change within a minute or two."
-        case .environment:
+        switch (config.source, config.editing) {
+        case (_, .editable):
+            "Edit the routes here: Edit in the toolbar. A save takes effect at once, and the "
+                + "history keeps every version."
+        case (.file, .readOnly(let reason)):
+            "Routes are read only here. \(reason)"
+        case (.environment, _):
             "Routes are read only here. They come from the server's NOTIFICATIONS setting and "
                 + "change with a restart; NOTIFICATIONS_FILE would apply changes without one."
-        case .unconfigured:
+        case (.unconfigured, _):
             "The server has no routing: set NOTIFICATIONS_FILE to post alerts to Teams."
         }
     }
 }
 
-/// A destination: how it is doing, what it would get, and the routes to it.
+/// A destination: how it is doing, what it would get, the routes to it, and a test card.
 struct DestinationDetail: View {
+    let model: NotificationsModel
     let destination: NotificationDestination
     let health: DestinationHealth?
     let sends: Int?
@@ -160,6 +179,7 @@ struct DestinationDetail: View {
             if let health {
                 DestinationHealthGrid(health: health, sends: sends)
             }
+            TestCardButton(model: model, destination: destination.id)
             Divider()
             Text("Routes to it").font(.headline)
             if routes.isEmpty {
@@ -227,63 +247,6 @@ struct DestinationHealthGrid: View {
                     Text("Its routes would have posted \(sends) firing cards")
                 }
             }
-        }
-    }
-}
-
-/// A format's fields; a missing one comes from the default.
-struct FormatDetail: View {
-    let format: NotificationFormat?
-    let id: String
-    let routes: [(index: Int, route: NotificationRoute)]
-    @Binding var selection: NotificationsSelection?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(id).font(.largeTitle.bold())
-            if let format {
-                Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 8) {
-                    field("Title", format.title)
-                    field("Subject", format.subject?.joined(separator: " · "))
-                    field("Summary", format.summary)
-                    field("Text", format.text)
-                    field(
-                        "Facts",
-                        format.facts?.map { "\($0.name): \($0.value)" }.joined(separator: "\n"))
-                    field("Buttons", format.links?.joined(separator: ", "))
-                    field("Labels", format.labels.map { $0 ? "unfold" : "hidden" })
-                }
-                Text("Fields shown as default come from the built-in format.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(
-                    "The built-in card: the alert's name, what it is about, its summary and "
-                        + "description, why a container stopped, and buttons for its links."
-                )
-                .foregroundStyle(.secondary)
-            }
-            Divider()
-            Text("Used by").font(.headline)
-            if routes.isEmpty {
-                Text("No route uses it.").foregroundStyle(.secondary)
-            }
-            ForEach(routes, id: \.index) { item in
-                Button("\(item.index + 1). \(item.route.title)") {
-                    selection = .route(item.index, item.route)
-                }
-                .buttonStyle(.link)
-            }
-        }
-    }
-
-    private func field(_ name: String, _ value: String?) -> some View {
-        GridRow(alignment: .firstTextBaseline) {
-            Text(name).foregroundStyle(.secondary)
-            Text(value ?? "default")
-                .font(value == nil ? .body : .body.monospaced())
-                .foregroundStyle(value == nil ? .secondary : .primary)
-                .textSelection(.enabled)
         }
     }
 }

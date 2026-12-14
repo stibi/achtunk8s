@@ -8,6 +8,7 @@ server/.migrations-check.*/
 .env.*
 .envrc
 .DS_Store
+__pycache__/
 # AppleDouble metadata macOS writes when copying to some volumes
 ._*
 

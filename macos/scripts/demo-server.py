@@ -23,7 +23,8 @@ For trying notifications, three endpoints outside the API make things happen now
 
 Notification routing (ADR 0031, demo_notifications.py): a made-up routing with three Teams
 destinations, one healthy, one held back, one failing, and the check replayed over these
-alerts. curl -X POST http://127.0.0.1:8790/demo/notifications-invalid toggles an invalid
+alerts, saving, the history, previews and test cards (in memory).
+curl -X POST http://127.0.0.1:8790/demo/notifications-invalid toggles an invalid
 config file.
 
 Handovers (ADR 0022): every alert offers "Investigate with Agent", a made-up plugin that
@@ -902,6 +903,12 @@ def get(path, query, now):
         return 200, demo_notifications.config()
     if path == "/api/notifications/destinations":
         return demo_notifications.destinations(now)
+    if path == "/api/notifications/config/versions":
+        return demo_notifications.versions()
+    if match := re.fullmatch(r"/api/notifications/config/versions/(\d+)", path):
+        return demo_notifications.version(int(match.group(1)))
+    if path == "/api/notifications/labels":
+        return demo_notifications.labels(occurrences(now))
     if match := re.fullmatch(r"/api/alertmanagers/([^/]+)/alerts", path):
         return alert_list(match.group(1), now)
     if any("=" not in entry or entry.startswith("=") for entry in query.get("label", [])):
@@ -1468,7 +1475,12 @@ class DemoAPI(BaseHTTPRequestHandler):
         elif url.path == "/demo/notifications-invalid":
             self.reply(*demo_notifications.toggle_invalid())
         elif url.path == "/api/notifications/check":
-            self.reply(*demo_notifications.check(occurrences(now), now, parse_iso))
+            self.reply(*demo_notifications.check(occurrences(now), now, parse_iso, body))
+        elif url.path == "/api/notifications/preview":
+            found = detail(int(body.get("occurrenceId", 0)), now)
+            self.reply(*demo_notifications.preview(found, body))
+        elif tested := re.fullmatch(r"/api/notifications/destinations/([^/]+)/test", url.path):
+            self.reply(*demo_notifications.test_card(tested.group(1)))
         elif created := re.fullmatch(r"/api/occurrences/(\d+)/handovers", url.path):
             self.reply(*hand_over(int(created.group(1)), body, now), announce="handovers")
         elif cancelled := re.fullmatch(r"/api/handovers/(\d+)/cancel", url.path):
@@ -1502,6 +1514,9 @@ class DemoAPI(BaseHTTPRequestHandler):
             return
         if path == "/api/settings/ignored-alerts":
             self.reply(*set_ignored(body), announce="settings")
+        elif path == "/api/notifications/config":
+            now = datetime.datetime.now(datetime.timezone.utc)
+            self.reply(*demo_notifications.save(body, now))
         elif reminder:
             now = datetime.datetime.now(datetime.timezone.utc)
             self.reply(*set_reminder(int(reminder.group(1)), body, now), announce="occurrences")
@@ -1525,6 +1540,7 @@ class DemoAPI(BaseHTTPRequestHandler):
         pass  # quiet: the demo's terminal shows only what demo.sh prints
 
 
+demo_notifications.seed_history(datetime.datetime.now(datetime.timezone.utc))
 threading.Thread(target=announce_occurrences, daemon=True).start()
 threading.Thread(target=announce_handovers, daemon=True).start()
 ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 8790), DemoAPI).serve_forever()

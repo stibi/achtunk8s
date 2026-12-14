@@ -2,7 +2,7 @@ import Foundation
 
 // Chat notification routing as the server uses it (ADR 0030, 0031): which alerts are posted
 // to which Teams destination, how each destination is doing, and what the routes would have
-// posted lately. Read only for now; a destination's URL never reaches the app.
+// posted lately, and whether the app may save it. A destination's URL never reaches the app.
 
 /// The routing the server uses now, and where it comes from.
 public struct NotificationConfig: Sendable, Hashable {
@@ -16,6 +16,10 @@ public struct NotificationConfig: Sendable, Hashable {
     }
 
     public let source: Source
+    /// The file the routing in use came from; nil with NOTIFICATIONS or none.
+    public let yaml: String?
+    /// Whether the app may save now, and the version a save names.
+    public let editing: NotificationEditability
     /// Why the file isn't used now: the server keeps its last good routing. Nil when it loaded.
     public let error: String?
     /// In order: for each destination, the first route that matches decides.
@@ -25,9 +29,12 @@ public struct NotificationConfig: Sendable, Hashable {
 
     public init(
         source: Source, error: String?, routes: [NotificationRoute],
-        formats: [NotificationFormat], destinations: [NotificationDestination]
+        formats: [NotificationFormat], destinations: [NotificationDestination],
+        yaml: String? = nil, editing: NotificationEditability = .readOnly(reason: "")
     ) {
         self.source = source
+        self.yaml = yaml
+        self.editing = editing
         self.error = error
         self.routes = routes
         self.formats = formats
@@ -37,21 +44,21 @@ public struct NotificationConfig: Sendable, Hashable {
 
 /// Which alerts go to a destination, in which format, and which of their events.
 public struct NotificationRoute: Sendable, Hashable {
-    public let name: String?
+    public var name: String?
     /// False: kept in the config, but it never matches.
-    public let enabled: Bool
-    public let destination: String
-    public let format: String
+    public var enabled: Bool
+    public var destination: String
+    public var format: String
     /// Nil: any.
-    public let severities: [Severity]?
-    public let instances: [String]?
-    public let channels: [String]?
+    public var severities: [Severity]?
+    public var instances: [String]?
+    public var channels: [String]?
     /// Every one must hold.
-    public let conditions: [LabelCondition]
+    public var conditions: [LabelCondition]
     /// Also posts the resolve, where the firing was posted.
-    public let postsResolves: Bool
+    public var postsResolves: Bool
     /// Also posts Alertmanager's resend of an alert still firing after an hour.
-    public let postsResends: Bool
+    public var postsResends: Bool
 
     public init(
         name: String?, enabled: Bool, destination: String, format: String,
@@ -87,7 +94,8 @@ public struct NotificationRoute: Sendable, Hashable {
         if let severities {
             parts.append("severity is \(Self.either(severities.map(\.rawValue)))")
         }
-        return parts + conditions.map(\.phrase)
+        // A condition still being written, without a label, says nothing yet.
+        return parts + conditions.filter { !$0.label.isEmpty }.map(\.phrase)
     }
 
     /// The route in one line, e.g. "Arrived at onprem / devops → teams-test", for a route
@@ -110,7 +118,7 @@ public struct NotificationRoute: Sendable, Hashable {
 
 /// What one label must be for a route to apply.
 public struct LabelCondition: Sendable, Hashable {
-    public enum Operator: Sendable, Hashable {
+    public enum Operator: Sendable, Hashable, CaseIterable {
         /// It has one of the values.
         case isOneOf
         /// It is absent or has none of them.
@@ -121,9 +129,9 @@ public struct LabelCondition: Sendable, Hashable {
         case isAbsent
     }
 
-    public let label: String
-    public let `operator`: Operator
-    public let values: [String]
+    public var label: String
+    public var `operator`: Operator
+    public var values: [String]
 
     public init(label: String, operator: Operator, values: [String]) {
         self.label = label

@@ -114,11 +114,11 @@ export function notificationEditingFor(db: Database, options: NotificationEditin
       return { editable: true, version: read.version };
     },
 
-    /** The routing the draft makes, checked; for `check` to replay. */
-    routingOf(draft: Draft): Parsed {
-      const result = checked(draft);
-      return result.ok ? { ok: true, value: result.routing } : result;
-    },
+    /** The draft checked as the file would be, and the canonical text a save would write. */
+    checked,
+
+    /** The file the routing in use came from; null without one (NOTIFICATIONS, or none). */
+    yaml: (): string | null => config.text(),
 
     async save(draft: Draft, baseVersion: string, actorId: number | null): Promise<SaveResult> {
       if (store === null) {

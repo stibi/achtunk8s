@@ -1,0 +1,26 @@
+{
+    "state": "firing",
+    "severity": "warning",
+    "title": "api-7c9d8b6f5-x2k4q crashed",
+    "subject": "example-prod \u00b7 api-7c9d8b6f5-x2k4q",
+    "summary": "Pod is crash looping.",
+    "text": null,
+    "startsAt": "2026-12-13T10:00:00.000Z",
+    "endsAt": null,
+    "eventAt": "2026-12-13T10:00:00.000Z",
+    "firedInDay": 2,
+    "where": "lab / example-prod",
+    "facts": [
+        {
+            "name": "Team",
+            "value": "platform"
+        }
+    ],
+    "links": [
+        {
+            "title": "Runbook",
+            "url": "https://runbooks.example.com/kubepodcrashlooping"
+        }
+    ],
+    "labels": []
+}

@@ -68,8 +68,9 @@ inbox ([below](#teams-notifications)).
   a command, without leaving the keyboard.
 - **Teams notifications** (proof of concept): one clear card per alert when it fires and
   when it resolves, routed by label, severity or channel, in a format you write in a
-  minute. The app's Notification Routing window shows each route as a sentence, what it
-  would have posted this week, and how each channel's webhook is doing.
+  minute. Edit the routes in the app's Notification Routing window, as sentences: see what
+  each would have posted this week and its card before you save, review the diff, and
+  restore any earlier version.
 - **macOS notifications** for critical alerts, with Mark as Read and Silence on the
   banner. They keep coming from the menu bar with the window closed, and what fired
   while the app was closed notifies on the next launch.
@@ -486,8 +487,8 @@ the server runs without routes, after a change it keeps the last good ones, and 
 it logs "notification routes invalid" with the reason.
 
 **In the app.** **Window › Notification Routing** (also in the bell menu) shows the routing
-the server uses now ([ADR 0031](docs/adr/0031-notification-routing-in-the-app.md), read
-only for now):
+the server uses now, and edits it when the server runs with `NOTIFICATIONS_CONFIGMAP`
+([ADR 0031](docs/adr/0031-notification-routing-in-the-app.md)):
 - **Destinations** with a dot for their health: healthy, held back by Teams' `Retry-After`
   or the pacing, retrying a card after a failed attempt, failing, or quiet. The latest card and the last 24 hours' counts. Never
   the URL.
@@ -498,6 +499,20 @@ only for now):
 - **Formats**, field by field, and which routes use them.
 - **An invalid file** shows as a red banner with the reason, while the server keeps the
   last good routes.
+- **Edit** (toolbar) works on a copy: each route stays a sentence, with fields and menus
+  for its parts and label names and values suggested from recent alerts. Drag routes to
+  reorder them, switch them off, add, duplicate or delete them. Under the route, what it
+  would have posted this week as edited, and the card its latest alert would get.
+  **Review & Save…** shows how each destination's weekly count changes and the file's
+  diff before anything is saved; if someone saved in between, it says so instead of
+  overwriting. **Edit as YAML…** edits the file itself, with the same review.
+- **History** lists every version, who saved it and when; one opens as a diff against the
+  routing in use, and **Restore…** saves it again after the same review.
+- **Send Test Card…** on a destination posts a card marked as a test, with your name.
+
+![Editing a route in the Notification Routing window: route 2 "Database replication" as a sentence with fields for the channel, the severities and a label condition, what it would have posted in the last 7 days, and the card its latest alert would get](docs/media/notification-routing-editor.png)
+
+![Review & Save: payments-oncall's weekly cards going from 9 to 6, and the routing file's diff with the unchanged lines folded](docs/media/notification-routing-review.png)
 
 ![The Notification Routing window: destinations with a green, a yellow and a red health dot, the routes in order with their weekly counts, and the first route open as a sentence with the alerts it would have posted](docs/media/notification-routing.png)
 
