@@ -41,6 +41,9 @@ extension AchtungServer {
             switch try await client.checkNotificationRouting(body: .json(.init())) {
             case .ok(let response):
                 return try response.body.json.domain()
+            case .unprocessableContent(let response):
+                // Only a draft can be invalid, and this sends none.
+                throw ServerError.rejected(try response.body.json.error)
             case .undocumented(404, _):
                 throw ServerError.notFound(Self.noNotifications)
             case .undocumented(let status, _):
