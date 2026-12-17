@@ -404,13 +404,14 @@ const lifecycle = [
       <p class="section-lead">The decisions behind each step are written down as ADRs and plans in the repository.</p>
       <ol class="roadmap">
         <li class="roadmap-item">
-          <span class="status planned">Planned</span>
+          <span class="status in-progress">In progress</span>
           <h3>Dead man's switch</h3>
           <p>
             Every alert today says that something fired. When the whole cluster, or the way out of it, is gone, nothing
             fires and silence looks like health. A small witness outside the cluster expects heartbeats and alerts when they
             stop. Deep heartbeats carry each Alertmanager's Watchdog and the last ingest, so a broken alert path is caught
-            too, not only total failure.
+            too, not only total failure. The witness is built; what sends it heartbeats, and the switches on Home, come
+            next.
           </p>
         </li>
         <li class="roadmap-item">

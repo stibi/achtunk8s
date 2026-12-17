@@ -1,0 +1,19 @@
+// The dead man's switch witness: a Worker with one Durable Object per check (ADR 0024).
+// Deployed by .github/workflows/witness.yml; setup and the secrets it needs: README.md.
+// Nothing real is configured here: the checks, the senders' secrets and the Grafana IRM
+// URLs are Worker secrets.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "achtunk8s-witness",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-14",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "CHECK_OBJECTS", "class_name": "CheckObject" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CheckObject"] }],
+  // Every minute: the witness checks itself and sends its own heartbeat to Grafana IRM.
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

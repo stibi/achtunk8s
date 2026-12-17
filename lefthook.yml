@@ -23,6 +23,10 @@ pre-commit:
         - "docs/media/**"
         - "macos/Icon/**"
       run: pnpm --dir website run check
+    - name: witness
+      root: witness/
+      glob: "witness/**"
+      run: pnpm run check
     - name: infra
       glob: "infra/**"
       run: infra/scripts/check.sh

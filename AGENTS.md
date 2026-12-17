@@ -58,6 +58,19 @@ pnpm --dir website run check        # astro check, build, html-validate, link ch
 pnpm --dir website run astro …      # any other astro command (loads the no-AVX2 compiler fallback)
 ```
 
+The dead man's switch witness is a Cloudflare Worker in `witness/` (ADR 0024), separate
+from the server. Pushes to `main` that touch it deploy it (`.github/workflows/witness.yml`,
+after its check). Read `witness/README.md` before changing it. Its real configuration is
+Worker secrets; the repository holds only made-up checks. Never run `wrangler deploy` or
+`wrangler secret` yourself.
+
+```bash
+pnpm --dir witness run check        # typecheck, lint, tests in workerd (Durable Objects, alarms), dry-run bundle (must pass for witness changes)
+pnpm --dir witness run fix          # auto-fix formatting and lint
+pnpm --dir witness exec vitest run test/missed-beats.test.ts   # a single test file
+pnpm --dir witness run dev          # the Worker locally on :8787 (needs witness/.dev.vars, from .dev.vars.example)
+```
+
 The achtunk8s.io Cloudflare zone and this GitHub repository are configured with Terraform in
 `infra/` (read `infra/README.md` first). A push to `main` that touches it applies it
 (`.github/workflows/infra.yml`), so infra changes go through a pull request, whose plan is
