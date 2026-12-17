@@ -1,0 +1,18 @@
+[
+  {
+    "id": "inbox",
+    "sender": "inbox",
+    "intervalSeconds": 60,
+    "graceSeconds": 120,
+    "rules": [
+      { "kind": "watchdog", "instances": ["prod-eu", "prod-us"], "maxAgeSeconds": 300 },
+      { "kind": "last-ingest", "maxAgeSeconds": 900 }
+    ]
+  },
+  {
+    "id": "prod-eu-cluster",
+    "sender": "prod-eu",
+    "intervalSeconds": 60,
+    "graceSeconds": 120
+  }
+]

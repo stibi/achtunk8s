@@ -570,10 +570,13 @@ pnpm --dir server run notify:preview --config notifications.yaml --format paymen
 - **More graphs of the alerted resource** (planned): a node's, a deployment's pods, a
   disk's inodes, and a time span to choose. The pod's CPU and memory and a disk's space
   above are the first.
-- **Dead man's switch** (planned). A witness outside the cluster the inbox runs in, which
-  alerts when expected heartbeats *stop*: silence otherwise looks like health. The
-  inbox would send a deep heartbeat (each Watchdog seen, time of the last ingest) and show
-  the switches on Home.
+- **Dead man's switch** (in progress). A witness outside the cluster the inbox runs in,
+  which alerts when expected heartbeats *stop*: silence otherwise looks like health. The
+  witness is built ([`witness/`](witness/README.md), a Cloudflare Worker with a Durable
+  Object per check): signed heartbeats, alerts and resolves to Grafana IRM, rules on a
+  heartbeat's payload, and its own heartbeat so the watcher is watched. Still to come:
+  the senders (a heartbeat per cluster, and the inbox's deep heartbeat with each Watchdog
+  seen and the time of the last ingest) and the switches on Home.
 - **Investigate with an agent** (in progress). The handover and both handlers are built
   (above). Still to come: the agent handler's first runs on real alerts with read-only
   credentials, the model handler's with a real and with a local model, and freezing the

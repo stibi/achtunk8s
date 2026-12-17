@@ -28,6 +28,18 @@ services ──▶ clients ──GET silences, GET alerts (each ≤ 1 per 30 s p
 Planned parts not built yet: acknowledgement. When you add one, follow the layer
 rules below and update this file.
 
+Outside all of this, and outside the cluster the server runs in, is the dead man's switch
+witness (`witness/`, [below](#witness-witness)):
+
+```
+senders ──POST /beat/{check} (HMAC-signed, optional payload)──▶ witness Worker ──▶ one Durable Object per check
+                                                                                    │ deadline = its alarm
+cron, every minute: canary, arm ──▶ Durable Objects                                 ▼
+                    then the witness's own heartbeat ──────────▶ Grafana IRM ◀── alert / resolve (webhook)
+```
+
+No sender exists yet, and the server doesn't know the witness.
+
 ## Server layers (`server/src/`)
 
 Dependencies point downward only. A layer may import the layers below it, never the
@@ -541,6 +553,47 @@ An alert can be handed over to a plugin, e.g. to have an agent investigate it
   The token is a secret. Without them, no tile has an IRM heartbeat.
 - Logs are structured JSON from pino (through Fastify). `/healthz` reports liveness and
   `/readyz` reports readiness, which fails with a 503 while the database is unreachable.
+
+## Witness (`witness/`)
+
+The dead man's switch ([ADR 0024](adr/0024-dead-mans-switch-witness.md)): a Cloudflare
+Worker that alerts when expected heartbeats stop. It is a separate program, deployed to
+Cloudflare by wrangler, and shares no code with the server: it must work when the
+cluster the server runs in is gone. Setup, the request formats and the secrets:
+[`witness/README.md`](../witness/README.md).
+
+- A **check** (id, sender, interval, grace, rules) is one Durable Object
+  (`src/check-object.ts`), addressed by its id. It stores one record, `CheckState`: the
+  last beat, the deadline, the open incident, and the notifications not yet delivered. Its
+  alarm is the deadline, or a delivery's next try.
+- What happens to a check is pure and in `src/check-state.ts`: `armed`, `beaten`,
+  `missed`, `delivered`, and `wakeAt` (when the alarm must run). The object loads the
+  record, applies one of them, stores the result together with its alarm, then delivers
+  the outbox. It takes one beat, arm or alarm at a time.
+- A check's status is `waiting` (watched, no beat yet), `ok`, `missing` (the deadline
+  passed) or `failing` (beats arrive, their payload fails a rule). Missing and failing
+  are reasons of one incident, with one alert id, `achtung-witness:<check>:<start>`.
+  `missed` is idempotent per deadline, so an alarm run again alerts once.
+- `POST /beat/<check>` (`src/http.ts`): unknown check 404, body over 16 KB 413, then the
+  signature (`src/signature.ts`: HMAC-SHA256 over `v1:<timestamp>:<check>:<body>`, the
+  sender's current or previous secret, the timestamp within 5 minutes) 401, then the
+  payload (`src/payload.ts`, version 1) 400. Only then is the Durable Object called, so
+  it trusts its caller. `src/rules.ts` judges the payload against the check's rules.
+- `GET /checks`, with the read token: every configured check and the canary.
+- The cron (`src/self-check.ts`), every minute: beats the canary check and reads it back,
+  arms every configured check (a first deadline; missing, if its deadline passed without
+  its alarm; a waiting notification tried again; a lost alarm set again), then posts the
+  witness's heartbeat to Grafana IRM. A failure anywhere throws, and so does a
+  notification IRM hasn't accepted for over 5 minutes (`cannotDeliver`): the heartbeat
+  stops.
+- `src/irm.ts` posts alerts and resolves to an IRM webhook integration (`alert_uid`,
+  `state`) and the heartbeat. A failure is a value; the alarm retries every minute.
+- `src/config.ts` is the only reader of the bindings. All real configuration is Worker
+  secrets (`CHECKS`, `SENDER_SECRETS`, `READ_TOKEN`, `IRM_WEBHOOK_URL`,
+  `IRM_HEARTBEAT_URL`); an invalid one throws on every request and cron run.
+- Tests (`witness/test/`) run in workerd through `@cloudflare/vitest-plugin`, against the
+  Worker's handlers, with real Durable Objects and alarms. The clock is faked, alarms are
+  run by the test, and `fetch` is replaced by a fake IRM.
 
 ## macOS client (`macos/`)
 
