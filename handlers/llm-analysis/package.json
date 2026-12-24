@@ -21,10 +21,10 @@
     "@achtung/handover-sdk": "workspace:*"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.6",
-    "@types/node": "^24.19.2",
-    "jscpd": "^5.4.3",
-    "knip": "^6.45.1",
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^24.19.5",
+    "jscpd": "^5.4.4",
+    "knip": "^6.57.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.12"
   }
