@@ -144,9 +144,12 @@ struct AllClearView: View {
 }
 
 /// A list with read alerts hidden and nothing unread. Live's shows the krysa on a coffee
-/// break above it (`CoffeeBreak`), as a small reward.
+/// break above it (`CoffeeBreak`), as a small reward, and says when resolved alerts left it
+/// unread, as the badges still count them.
 struct CaughtUpView: View {
     var coffeeBreak = false
+    /// How many resolved alerts left Live without being read.
+    var leftUnread = 0
     let showRead: () -> Void
 
     var body: some View {
@@ -163,8 +166,15 @@ struct CaughtUpView: View {
             }
         } description: {
             Text("New alerts and resends show up here.")
+            if leftUnread > 0 {
+                Text(
+                    leftUnread == 1
+                        ? "1 resolved alert left Live, still unread in its channel."
+                        : "\(leftUnread) resolved alerts left Live, still unread in their channels."
+                )
+            }
         } actions: {
-            Button("Show Read Alerts", action: showRead)
+            Button(leftUnread > 0 ? "Show All Alerts" : "Show Read Alerts", action: showRead)
         }
     }
 }

@@ -619,8 +619,9 @@ cluster the server runs in is gone. Setup, the request formats and the secrets:
   AchtungDomain holds these rules). Live (`GET /api/occurrences`) is one stream of
   every channel's alerts (`LiveStream`), each as a card (`LiveCard`): the client folds the
   loaded occurrences of one alert identity (source, channel with its instance, source key;
-  never the name) into one `LiveAlert` in AchtungDomain, which orders the cards by the
-  latest change to any of their occurrences and shows the one that started last. The
+  never the name) into one `LiveAlert` in AchtungDomain, which shows the
+  occurrence that started last. `LiveArrangement` orders the cards: alerts firing now, then
+  the resolved ones, each by the latest change to any of their occurrences (below). The
   expanded card lists the earlier ones (`LiveHistory`). Only loaded occurrences fold, so a
   count can be lower than the server's; it states its span ("5× since 08:12") only when
   every occurrence started since then is loaded. A card is unread while any of its
@@ -656,12 +657,32 @@ cluster the server runs in is gone. Setup, the request formats and the secrets:
   below the main one.
   Opening a channel selects its first unread occurrence, if any. If the open channel
   disappears, for example because the operator moved it to another instance, the view
-  switches to Live. Both are newest change first and paged by `nextCursor`;
+  switches to Live. Both are loaded newest change first and paged by `nextCursor`;
   `OccurrenceScope` (all channels or one) selects the route. `InboxModel`, the
   `HomeModel` it makes on the same server, `IgnoredAlertsModel` (one in `HomeModel`,
   one in Settings) and `OccurrenceGraphs` (one per inbox window) are the only code that
   talks to the server; the views only read them.
   `SampleData` exists for SwiftUI previews.
+- Resolved alerts step back in Live. Under a "Resolved" heading their cards are grey, with
+  a checkmark instead of the severity's icon and "Resolved 4 min ago · lasted 12m"
+  (`ResolvedStatus`), and with unread only on they leave 15 minutes after their last
+  change. The rules are pure functions of a passed-in time in AchtungDomain
+  (`LiveArrangement`), which also says when the next card leaves; the view sleeps until
+  then once (`LiveUpkeep`), so nothing polls. What is news to the user stays until they
+  have looked at it, and 15 minutes more: an alert they never saw firing, a reminder that
+  came due, and one that is flapping (three or more occurrences in 24 hours), whose count
+  they must have seen since it last resolved. Looked at means read, or at least half the
+  card on screen for a second in the key window with some input on the Mac in the last two
+  minutes. `LiveLooks` holds that per occurrence, stored per server in `UserDefaults` next
+  to the read state, and drops what is no longer loaded. It is not read state: an alert
+  that left is still unread in its channel, in every badge (Live's too) and for the read
+  baseline, and "All caught up" says how many left unread. A card stays where it is while
+  it is expanded, the keyboard is on it or the pointer is over it, and none leaves while
+  the pointer is over a resolved one; other cards moving can still shift the one under the
+  pointer while the stream is at its top, with nothing to scroll back. A timeline marker brings back an alert that left, like
+  a read one. With unread only off nothing leaves. The setting (`ResolvedInLive`, in
+  Settings › General) is Keep, Hide after 15 minutes, or Hide at once if you saw it fire;
+  what is news gets its 15 minutes there too.
 - An alert's details (`AlertDetails`, in the detail pane and on Live cards) read top
   down: the header, the summary and the `description` annotation as prose (inline
   Markdown, bare URLs made links), the links as buttons (the source's own and any

@@ -94,12 +94,19 @@ struct OccurrenceSpanRow: View {
     private func span(_ format: (Date) -> String) -> String {
         let fired = "Fired \(format(alert.startsAt))"
         guard case .resolved(let endsAt) = alert.state else { return fired }
-        let lasted = Duration.seconds(max(endsAt.timeIntervalSince(alert.startsAt), 0))
+        let lasted = alert.lasted(until: endsAt)
+        return "\(fired) · Resolved \(format(endsAt)) · \(lasted)"
+    }
+}
+
+extension IncomingAlert {
+    /// How long it fired, in its two largest units: "1h 5m".
+    func lasted(until endsAt: Date) -> String {
+        Duration.seconds(max(endsAt.timeIntervalSince(startsAt), 0))
             .formatted(
                 .units(
                     allowed: [.days, .hours, .minutes, .seconds], width: .narrow,
                     maximumUnitCount: 2))
-        return "\(fired) · Resolved \(format(endsAt)) · \(lasted)"
     }
 }
 

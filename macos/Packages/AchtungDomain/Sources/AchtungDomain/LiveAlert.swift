@@ -36,13 +36,13 @@ extension Occurrence {
 /// loaded, folded into one card. The card shows the latest occurrence; the earlier ones are
 /// its history. Only what is loaded is folded, so the count can be lower than the server's;
 /// `isCountComplete` says when it is the whole truth since `since`.
-public struct LiveAlert: Sendable, Hashable, Identifiable, Changing {
+public struct LiveAlert: Sendable, Hashable, Identifiable {
     public let id: AlertIdentity
     /// Newest first: by when they started, then by id. Never empty.
     public let occurrences: [Occurrence]
-    /// The latest change to any of its occurrences: where the card sits in the stream, so
-    /// that any change (a new firing, a resolve, a resend, a reminder on an older
-    /// occurrence) moves it to the top.
+    /// The latest change to any of its occurrences: where the card sits among the firing or
+    /// the resolved ones, so that any change (a new firing, a resend, a reminder on an older
+    /// occurrence) moves it to the top of them.
     public let lastEventAt: Date
     /// Whether every occurrence that started since `since` is loaded, so its count is the
     /// whole truth for that span.

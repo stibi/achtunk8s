@@ -17,6 +17,9 @@ from the macOS app in demo mode, so only made-up data is visible: instances `eu-
   - `curl -X POST 'http://127.0.0.1:8790/demo/fire?count=1'`: new critical alerts
     (`count=4` for a summary notification).
   - `curl -X POST http://127.0.0.1:8790/demo/resend`: resend the newest firing alert.
+  - `curl -X POST http://127.0.0.1:8790/demo/resolve`: resolve the newest firing alert;
+    `/demo/flap`: add one that fired and resolved four times in the last hour. To watch
+    resolved cards leave Live, start with `macos/scripts/demo.sh -liveGraceSeconds 30`.
   - `curl -X POST http://127.0.0.1:8790/demo/remind`: every pending reminder comes due.
     Without it, the reminder on `CertificateExpiringSoon` (eu-prod) comes due 90 s in, and
     `BackupJobFailed` (eu-prod) keeps one pending.
@@ -53,6 +56,7 @@ from the macOS app in demo mode, so only made-up data is visible: instances `eu-
 | `alert-detail.png` | A channel's list with one alert open: summary, description, link buttons, labels one per row, and on the right the events and the alert's other occurrences. Copy for Agent visible. | Sidebar: eu-prod › platform, open `KubePodCrashLooping` (it has a description and an earlier occurrence two days ago). |
 | `resent.png` | A resent alert: circular arrow in the list row, "Resent 14:05" pill in the header. | The scenario already has resent alerts (anything firing for over an hour, e.g. eu-prod › payments › `PaymentsQueueBacklog`). For a fresh one, `curl -X POST http://127.0.0.1:8790/demo/resend` resends the newest firing alert; wait up to 30 s and open it. |
 | `live.png` | Live: a queue of collapsed one-line cards from several channels with one card expanded: `IngressRequestVolumeHigh`, an alert that flaps, with its earlier occurrences and "5× since …" under its buttons, then its annotations, beside the 24-hour timeline with markers and severity bars. The coffee break is **not** showing (there are unread cards). | Sidebar: Live, about a minute in (after `CheckoutLatencyHigh` fires). Click the third card to expand it, so two collapsed ones stay above it, then scroll to the top. Hover nothing. |
+| `live-resolved.png` | Resolved alerts stepping back in Live: two critical alerts firing on top, then the "Resolved" line and two grey cards, `ProbeSuccessRateLow` with "4× since …" and one resolved just now. | Fresh demo, straight to Live, Mark All as Read (⇧⌘K), then before `CheckoutLatencyHigh` fires at 45 s: `/demo/fire?count=3`, `/demo/resolve`, `/demo/flap`. Pointer outside the window. **Both are 1× (1440 × 795 pixels):** the Mac mini's display had no 2× mode on when they were taken; retake them at 2×. |
 | `silence.gif` (+ `.png`, `.mp4`) | Silence button's menu → pick 4h → header shows "Silenced until …" → the Silenced menu with Change and End Silence. Still: the open menu. | Open us-prod › platform › `TargetDown`, click the silence button's arrow, pick 4h, then open the Silenced menu. |
 | `home-silence.gif` (+ `.mp4`) | A Home tile → the Alertmanager's alerts by severity → tick two → "Silence 2 Selected…" → confirmation → result above the list. | Home, click the eu-prod tile, tick two warnings, click Silence 2 Selected…, confirm. |
 | `search.gif` (+ `.png`, `.mp4`) | ⌘F, typing `api`, then `namespace=prod` turning into a token, results from several channels (eu-prod › payments, us-prod › checkout) with their channel; Return opens one. Still: results with the token. | Live or any channel, ⌘F, type `api `, then `namespace=prod ` (the space finishes the token). |

@@ -187,22 +187,6 @@ private func showingRead() -> ReadState {
     #expect(alert.earlierReminders.map(\.id) == [1, 2])
 }
 
-@Test func theNewDividerSplitsCardsByTheirLastChange() {
-    var state = ReadState()
-    state.markSeen(upTo: Fixture.minutes(50))
-    let alerts = LiveAlert.fold(
-        [
-            occurrence(id: 3, started: 60),
-            occurrence(id: 2, key: "older", started: 40),
-            occurrence(id: 1, started: 10, resolved: 15),
-        ], loadedSince: nil)
-
-    let order = state.newFirst(alerts)
-
-    #expect(order.new.map(\.latest.id) == [3])
-    #expect(order.earlier.map(\.latest.id) == [2])
-}
-
 @Test func aTimelineClusterCountsOccurrencesOfOneAlertAsOneAlert() {
     let window = TimelineWindow(endingAt: Fixture.minutes(60))
     let timeline = Timeline(

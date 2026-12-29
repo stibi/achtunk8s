@@ -25,6 +25,8 @@ final class InboxModel {
     private(set) var lastUpdated: Date?
     /// Home's tiles, lists and Alertmanager details (`HomeModel`), on the same server.
     let homeModel: HomeModel
+    /// What the user has looked at, for when resolved alerts leave Live.
+    let liveLooks: LiveLooksModel
     /// The list a window shows, which each refresh brings up to date; nil with none open.
     var activeScope: OccurrenceScope?
     /// An alert or list to show, from a notification or the menu bar; the window takes it.
@@ -49,6 +51,7 @@ final class InboxModel {
         self.baseURL = baseURL
         self.server = .signedIn(at: baseURL)
         self.homeModel = HomeModel(server: server, baseURL: baseURL)
+        self.liveLooks = LiveLooksModel(baseURL: baseURL, defaults: defaults)
         self.defaults = defaults
         // Occurrence ids belong to one server, so each server has its own read state.
         self.readStateKey = "readState \(baseURL.absoluteString)"
@@ -93,6 +96,7 @@ final class InboxModel {
             }
             // Only the timeline uses it, so a failure here doesn't stop the visit counting.
             firing = try await server.firingOccurrences()
+            if isFeedComplete { liveLooks.forget(allBut: feed + firing) }
             problem = nil
             lastUpdated = .now
             onRefreshed()
@@ -157,11 +161,10 @@ final class InboxModel {
 
     /// Marks what's unread in `scope` read, as loaded (`ReadState.markAllRead`).
     func markAllRead(in scope: OccurrenceScope) {
-        AlertNotifier.removeDelivered(
-            readState.unread(
-                own: lists[scope]?.occurrences ?? [],
-                feed: lists[.allChannels]?.occurrences ?? [], in: scope
-            ).map(\.id), server: baseURL)
+        let unread = readState.unread(
+            own: lists[scope]?.occurrences ?? [], feed: feed, in: scope)
+        AlertNotifier.removeDelivered(unread.map(\.id), server: baseURL)
+        liveLooks.look(at: unread)
         readState.markAllRead(
             own: lists[scope]?.occurrences ?? [], feed: lists[.allChannels]?.occurrences ?? [],
             in: scope)
@@ -180,17 +183,8 @@ final class InboxModel {
     func markRead(_ occurrence: Occurrence) {
         readState.markRead(occurrence)
         saveReadState()
+        liveLooks.look(at: [occurrence])
         AlertNotifier.removeDelivered([occurrence.id], server: baseURL)
-    }
-
-    /// The occurrence as loaded, else as the server has it now.
-    func occurrence(withID id: Int) async throws(ServerError) -> Occurrence {
-        for list in lists.values {
-            if let found = list.occurrences.first(where: { $0.id == id }) {
-                return found
-            }
-        }
-        return try await server.occurrence(id: id).occurrence
     }
 
     /// The user left the app. Whatever happened after the newest event the client had
