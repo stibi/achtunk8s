@@ -13,6 +13,16 @@ extension InboxModel {
     /// Every channel's occurrences as the feed has loaded them, newest change first.
     var feed: [Occurrence] { lists[.allChannels]?.occurrences ?? [] }
 
+    /// Whether the feed holds everything that can be unread: it reaches back to the baseline,
+    /// not stopped at the cap or by Live's own paging.
+    var isFeedComplete: Bool {
+        guard hasOlder(in: .allChannels) else { return true }
+        guard let oldest = feed.last?.lastEventAt, let baseline = readState.baseline else {
+            return false
+        }
+        return oldest <= baseline
+    }
+
     /// Firing critical alerts nobody has read on this Mac and no silence mutes, newest
     /// change first: the menu bar's count and list.
     var unreadCritical: [Occurrence] {
@@ -71,6 +81,16 @@ extension InboxModel {
         } catch {
             return .failure(error)
         }
+    }
+
+    /// The occurrence as loaded, else as the server has it now.
+    func occurrence(withID id: Int) async throws(ServerError) -> Occurrence {
+        for list in lists.values {
+            if let found = list.occurrences.first(where: { $0.id == id }) {
+                return found
+            }
+        }
+        return try await server.occurrence(id: id).occurrence
     }
 
     /// A Live card: every occurrence folded into it.

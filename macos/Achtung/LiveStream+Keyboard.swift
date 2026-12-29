@@ -4,6 +4,10 @@ import SwiftUI
 // Live's keyboard: ↑ and ↓ move between cards, Return and Space open and close the one the
 // keyboard is on, and Esc goes back to the latest.
 extension LiveStream {
+    /// The cards as the stream lists them.
+    var shown: [LiveAlert] { arrangement.alerts }
+    var order: [AlertIdentity] { shown.map(\.id) }
+
     /// Moves the keyboard to the next or previous card, from the expanded one if it hasn't
     /// moved yet, and scrolls just enough to show it.
     func moveKeyboard(by step: Int, with proxy: ScrollViewProxy) -> KeyPress.Result {
@@ -50,10 +54,10 @@ extension LiveStream {
         collapse()
     }
 
-    /// Esc goes back to the latest while a card is open or highlighted; otherwise it's left
-    /// to whatever else takes it.
+    /// Esc goes back to the latest while a card is open, highlighted or has the keyboard;
+    /// otherwise it's left to whatever else takes it.
     func escape() -> KeyPress.Result {
-        guard kept != nil || highlighted != nil else { return .ignored }
+        guard kept != nil || highlighted != nil || keyboardCard != nil else { return .ignored }
         showLatest()
         return .handled
     }

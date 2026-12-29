@@ -8,7 +8,8 @@ import SwiftUI
 /// anywhere expands it into all its details, with the buttons, and the earlier occurrences
 /// (`LiveHistory`); clicking the expanded header (or the chevron) collapses it again. Unread
 /// cards, any of whose occurrences is unread, carry a dot (a circular arrow when resent) and
-/// an accent border; read ones fade.
+/// an accent border; read ones fade. A resolved alert's collapsed card is quieter: a
+/// checkmark for its severity's icon, muted text, how long ago it resolved, no border.
 struct LiveCard: View {
     /// Narrower than this, a collapsed card leaves the times out of its right side: the
     /// relative age on the left stays, and the tooltip on the title has them.
@@ -34,6 +35,8 @@ struct LiveCard: View {
     /// The card shows its latest occurrence; the buttons act on it.
     private var occurrence: Occurrence { alert.latest }
     private var isRead: Bool { alert.isRead(in: readState) }
+    /// Nothing left to do about it: collapsed, the card steps back.
+    private var isQuiet: Bool { !occurrence.alert.isFiring && !isExpanded }
     /// What the unread mark tells: why the card is unread, else its latest.
     private var marked: Occurrence { alert.lastUnread(in: readState) ?? occurrence }
 
@@ -51,12 +54,15 @@ struct LiveCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: .rect(cornerRadius: 14))
+        .background(
+            .background.secondary.opacity(isQuiet ? 0.5 : 1), in: .rect(cornerRadius: 14)
+        )
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(isRead ? Color.clear : Color.accentColor.opacity(0.5))
+                .strokeBorder(isRead || isQuiet ? Color.clear : Color.accentColor.opacity(0.5))
         }
-        .opacity(isRead && !isHighlighted && !isExpanded ? 0.6 : 1)
+        // A quiet card's text is muted already; faded as much, it would be hard to read.
+        .opacity(isRead && !isHighlighted && !isExpanded ? (isQuiet ? 0.8 : 0.6) : 1)
         .overlay {
             if isHighlighted {
                 RoundedRectangle(cornerRadius: 14)
@@ -147,10 +153,15 @@ private struct CollapsedLiveCard: View {
         SilenceState(occurrence: occurrence) { isSilenced in
             HStack(spacing: 14) {
                 UnreadMark(occurrence: marked, isRead: isRead)
-                SeverityIcon(severity: alert.severity)
+                if alert.isFiring {
+                    SeverityIcon(severity: alert.severity)
+                } else {
+                    ResolvedIcon()
+                }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(alert.title)
-                        .font(.title.bold())
+                        .font(alert.isFiring ? .title.bold() : .title2)
+                        .foregroundStyle(alert.isFiring ? .primary : .secondary)
                         .lineLimit(1)
                         .help(showsTimes ? alert.title : "\(alert.title)\n\(alert.times())")
                     status(silencedUntil: isSilenced ? occurrence.silencedUntil : nil)
@@ -161,6 +172,7 @@ private struct CollapsedLiveCard: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     if let summary = alert.summary {
                         Text(summary)
+                            .foregroundStyle(alert.isFiring ? .primary : .secondary)
                             .lineLimit(1)
                             .help(summary)
                     }
@@ -185,31 +197,47 @@ private struct CollapsedLiveCard: View {
         }
     }
 
+    /// The rows keep their pills whole: when one doesn't fit, the next takes its place.
     @ViewBuilder private func status(silencedUntil: Date?) -> some View {
         let resurfaced = Resurfaced(occurrence)
         // An earlier occurrence's pending reminder stays in view when the latest has none.
         let remindAt = occurrence.remindAt ?? liveAlert.earlierReminders.first?.remindAt
-        // The rows keep their pills whole: when one doesn't fit, the next takes its place.
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                RepeatCount(alert: liveAlert)
-                AlertStatus(
-                    alert: alert, silencedUntil: silencedUntil, resurfaced: resurfaced,
-                    remindAt: remindAt)
+        if case .resolved(let endsAt) = alert.state {
+            let status = ResolvedStatus(
+                alert: alert, endsAt: endsAt, resurfaced: resurfaced, remindAt: remindAt)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    RepeatCount(alert: liveAlert)
+                    status
+                }
+                .fixedSize()
+                FlowLayout(spacing: 8) {
+                    RepeatCount(alert: liveAlert)
+                    status
+                }
             }
-            .fixedSize()
-            HStack(spacing: 8) {
-                RepeatCount(alert: liveAlert)
-                AlertStatus(
-                    alert: alert, silencedUntil: silencedUntil, resurfaced: resurfaced,
-                    remindAt: remindAt, showsAge: false)
-            }
-            .fixedSize()
-            FlowLayout(spacing: 8) {
-                RepeatCount(alert: liveAlert)
-                AlertStatus(
-                    alert: alert, silencedUntil: silencedUntil, resurfaced: resurfaced,
-                    remindAt: remindAt, showsAge: false)
+        } else {
+            let status = AlertStatus(
+                alert: alert, silencedUntil: silencedUntil, resurfaced: resurfaced,
+                remindAt: remindAt)
+            let ageless = AlertStatus(
+                alert: alert, silencedUntil: silencedUntil, resurfaced: resurfaced,
+                remindAt: remindAt, showsAge: false)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    RepeatCount(alert: liveAlert)
+                    status
+                }
+                .fixedSize()
+                HStack(spacing: 8) {
+                    RepeatCount(alert: liveAlert)
+                    ageless
+                }
+                .fixedSize()
+                FlowLayout(spacing: 8) {
+                    RepeatCount(alert: liveAlert)
+                    ageless
+                }
             }
         }
     }

@@ -1,9 +1,10 @@
 import AchtungDomain
 import SwiftUI
 
-/// Live's cards (`LiveCard`), one per alert, most recently changed first; what changed since
-/// the user last left the app sits above a "new" divider. Scrolling to the end loads older
-/// pages.
+/// Live's cards (`LiveCard`), one per alert: the firing ones, then the resolved ones, dimmed,
+/// until they leave (`LiveArrangement`), each most recently changed first. Of the firing ones,
+/// what changed since the user last left the app sits above a "new" divider. Scrolling to the
+/// end loads older pages.
 ///
 /// Cards are collapsed. Expanding one (a click, Return or Space, or a timeline marker)
 /// marks it read, every occurrence folded into it, makes it `kept`, and collapses the one
@@ -37,6 +38,8 @@ struct LiveStream: View {
     /// until another one takes its place, the user collapses it or marks all read.
     @Binding var kept: AlertIdentity?
     let markRead: (LiveAlert) -> Void
+    let looks: LiveLooks
+    let look: ([LiveAlert]) -> Void
     let silence: SilenceActions
     /// Collapsed cards show their times (`LiveCard.timesWidth`).
     let showsTimes: Bool
@@ -67,37 +70,37 @@ struct LiveStream: View {
     @State private var topSlack: CGFloat = 0
     @State var position = ScrollPosition()
     @State private var anchor = ExpandedCardAnchor()
+    @State var attention = LiveAttention()
+    @AppStorage(LiveSetting.resolvedKey) var resolvedAlerts = ResolvedInLive.hideAfterGracePeriod
+    @Environment(\.controlActiveState) var windowState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var shown: [LiveAlert] {
-        LiveAlert.shown(alerts, readState: readState, keeping: kept)
-    }
-
-    /// The cards as the stream lists them, for ↑ and ↓.
-    var order: [AlertIdentity] {
-        let order = readState.newFirst(shown)
-        return (order.new + order.earlier).map(\.id)
-    }
 
     var animation: Animation? {
         reduceMotion ? nil : .default
     }
 
     var body: some View {
+        let arrangement = arrangement
         Group {
-            if shown.isEmpty && hidesRead {
-                CaughtUpView(coffeeBreak: true) { hidesRead = false }
+            if arrangement.alerts.isEmpty && hidesRead {
+                CaughtUpView(coffeeBreak: true, leftUnread: arrangement.left) { hidesRead = false }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { proxy in
-                    scrolling(proxy)
+                    scrolling(proxy, arrangement)
                 }
             }
         }
+        .modifier(
+            LiveUpkeep(
+                attention: attention, alerts: alerts, hold: hold,
+                nextDeparture: arrangement.nextDeparture, unlooked: unlooked, look: look)
+        )
         .onChange(of: timelineClick) {
             if let timelineClick { show(timelineClick.occurrence) }
         }
         .onChange(of: latestRequest) { showLatest() }
+        .onChange(of: arrangement.alerts.map(\.id)) { _, ids in letGo(allBut: ids) }
         // Ends the highlight two seconds after the latest click; a new click restarts it.
         .task(id: highlightRequest) {
             guard highlighted != nil else { return }
@@ -113,9 +116,11 @@ struct LiveStream: View {
         }
     }
 
-    private func scrolling(_ proxy: ScrollViewProxy) -> some View {
+    private func scrolling(
+        _ proxy: ScrollViewProxy, _ arrangement: LiveArrangement
+    ) -> some View {
         ScrollView {
-            cards
+            cards(arrangement)
         }
         .scrollPosition($position)
         // As `scrollTo(y:)` takes it: from the top of the content, under the toolbar's inset.
@@ -124,8 +129,10 @@ struct LiveStream: View {
         } action: { _, offset in
             anchor.offset = offset
         }
-        .onChange(of: shown.map(\.id)) { _, ids in
-            if let kept { holdStill(kept) }
+        .onChange(of: arrangement.alerts.map(\.id)) { _, ids in
+            if let still = cardHeldStill(isScrolled: anchor.offset > 0, in: ids) {
+                holdStill(still)
+            }
             anchor.forget(allBut: ids)
         }
         .focusable()
@@ -152,14 +159,11 @@ struct LiveStream: View {
         }
     }
 
-    private var cards: some View {
-        LazyVStack(alignment: .leading, spacing: 16) {
-            // Older pages hold read alerts only: the feed is loaded down to the read
-            // baseline, so while they're hidden there's nothing more to load.
-            OccurrenceStream(
-                occurrences: shown, readState: readState, hasOlder: hasOlder && !hidesRead,
-                lastUpdated: lastUpdated, loadOlder: loadOlder
-            ) { alert in
+    private func cards(_ arrangement: LiveArrangement) -> some View {
+        let ids = arrangement.alerts.map(\.id)
+        let holdsStill = cardHeldStill(isScrolled: anchor.offset > 0, in: ids) != nil
+        return LazyVStack(alignment: .leading, spacing: 16) {
+            LiveRows(arrangement: arrangement, seenUntil: readState.seenUntil) { alert in
                 LiveCard(
                     alert: alert, readState: readState,
                     isExpanded: kept == alert.id,
@@ -179,19 +183,25 @@ struct LiveStream: View {
                     markRead: { markRead(alert) }
                 )
                 .id(alert.id)
+                .onHover { hover(alert.id, $0) }
+                .onScrollVisibilityChange(threshold: 0.5) { setOnScreen(alert.id, $0) }
                 .onGeometryChange(for: CGFloat.self) {
                     $0.frame(in: .named(Self.content)).minY
                 } action: { top in
                     moved(alert.id, to: top)
                 }
             }
+            // Older pages hold read alerts only: the feed is loaded down to the read baseline.
+            if hasOlder && !hidesRead {
+                OlderPagesRow(loaded: alerts.count, lastUpdated: lastUpdated, loadOlder: loadOlder)
+            }
         }
         .coordinateSpace(.named(Self.content))
         .padding(Self.padding)
         .padding(.top, topSlack)
-        // Not while a card is expanded: what changes above it then (a new alert, a read
-        // one leaving) lands at once, held still under it (`holdStill`).
-        .animation(kept == nil ? animation : nil, value: shown.map(\.id))
+        // Not while a card is held still: what changes above it then (a new alert, one
+        // leaving) lands at once, with the stream scrolled by as much (`holdStill`).
+        .animation(holdsStill ? nil : animation, value: ids)
     }
 
     /// Expands `alert`'s card, collapsing the one expanded before, and marks it read.
@@ -232,9 +242,8 @@ struct LiveStream: View {
             id: id, onScreen: top + topSlack - anchor.offset, until: .now + 0.5)
     }
 
-    /// Card `id` was laid out with its top at `top` in the stream. If it's held, the stream
-    /// scrolls in the same frame to keep it where it was on screen. Past the top,
-    /// `topSlack` makes up the rest.
+    /// Card `id` was laid out with its top at `top`. If it's held, the stream scrolls in the
+    /// same frame to keep it where it was on screen; past the top, `topSlack` does the rest.
     private func moved(_ id: AlertIdentity, to top: CGFloat) {
         anchor.tops[id] = top
         guard let held = anchor.held, held.id == id else { return }
@@ -278,8 +287,10 @@ struct LiveStream: View {
     private func scrollToRevealed(with proxy: ScrollViewProxy) {
         guard let id = revealed else { return }
         revealed = nil
-        // Once the update is laid out: a card that left above it would move it after.
+        // Once the update is laid out: a card leaving above it moves it, and one that came
+        // back at the end is past where the stream could scroll before.
         Task {
+            try? await Task.sleep(for: .milliseconds(50))
             withAnimation(animation) {
                 proxy.scrollTo(id, anchor: .top)
             }

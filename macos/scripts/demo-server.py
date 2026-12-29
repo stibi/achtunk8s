@@ -15,9 +15,12 @@ Reminders (ADR 0025) can be set and cancelled until the server stops. One set be
 start comes due 90 seconds after it (CertificateExpiringSoon), and BackupJobFailed has one
 pending for later.
 
-For trying notifications, three endpoints outside the API make things happen now:
+For trying notifications, and how resolved alerts leave Live (sooner with demo.sh
+-liveGraceSeconds 30), endpoints outside the API make things happen now:
   curl -X POST 'http://127.0.0.1:8790/demo/fire?count=1'   # new critical alerts
   curl -X POST http://127.0.0.1:8790/demo/resend           # resend the newest firing one
+  curl -X POST http://127.0.0.1:8790/demo/resolve          # resolve the newest firing one
+  curl -X POST http://127.0.0.1:8790/demo/flap             # one that fired 4 times, resolved
   curl -X POST http://127.0.0.1:8790/demo/remind           # every pending reminder comes due
   curl -X POST http://127.0.0.1:8790/demo/handover-fail    # the next handover fails
 
@@ -1207,6 +1210,32 @@ def resend(now):
     return 200, {"resent": occurrence_id}
 
 
+def resolve(now):
+    """Resolves the newest firing occurrence now."""
+    firing = occurrences(now, status="firing")
+    if not firing:
+        return 404, {"error": "Nothing is firing"}
+    occurrence_id = firing[0]["id"]
+    SCENARIO[occurrence_id - 1][1].append(("resolved", minutes_of(now)))
+    return 200, {"resolved": occurrence_id}
+
+
+def flap(now):
+    """Adds an alert that fired and resolved four times in the last hour, just now last."""
+    key = f"d{len(SCENARIO) + 1}"
+    flapping = alert(
+        key, "us-prod", "platform", "warning", "ProbeSuccessRateLow",
+        "Blackbox probes of status.example.com succeed less than 90% of the time.",
+        "blackbox-exporter", "monitoring")
+    minutes = minutes_of(now)
+    ids = []
+    for ago in (54, 36, 18, 0):
+        SCENARIO.append(
+            (flapping, [("fired", minutes - ago - 6), ("resolved", minutes - ago)]))
+        ids.append(len(SCENARIO))
+    return 200, {"flapped": ids}
+
+
 def minutes_of(time):
     return (time - START).total_seconds() / 60
 
@@ -1468,6 +1497,10 @@ class DemoAPI(BaseHTTPRequestHandler):
             self.reply(*fire(max(1, min(count, 20)), now), announce="occurrences")
         elif url.path == "/demo/resend":
             self.reply(*resend(now), announce="occurrences")
+        elif url.path == "/demo/resolve":
+            self.reply(*resolve(now), announce="occurrences")
+        elif url.path == "/demo/flap":
+            self.reply(*flap(now), announce="occurrences")
         elif url.path == "/demo/remind":
             self.reply(*remind_now(now), announce="occurrences")
         elif url.path == "/demo/handover-fail":

@@ -5,7 +5,7 @@
 # and the demo's read state lives under its own key, written fresh here so the demo starts
 # with something unread, and removed when the app quits. So does its saved notification
 # state (ADR 0018): the demo server's clock starts afresh each time, so a saved one would
-# announce the made-up history as new.
+# announce the made-up history as new. And what the user looked at in Live (LiveLooks).
 #
 # The demo server requires sign-in (ADR 0028). The app starts signed in with a demo token,
 # stored for the demo's address and removed again when the demo ends; with -signedOut it
@@ -24,6 +24,7 @@ address="http://127.0.0.1:$port"
 bundle=io.github.stibi.achtung
 read_state_key="readState $address"
 notifications_key="notificationState $address"
+looks_key="liveLooks $address"
 tokens="$HOME/Library/Application Support/Achtung/tokens.json"
 
 # Sets (or with no token, removes) the app's token for the demo's address.
@@ -64,6 +65,7 @@ quit_achtung() {
 # the fresh one below as it quits.
 quit_achtung
 defaults delete "$bundle" "$notifications_key" 2>/dev/null || true
+defaults delete "$bundle" "$looks_key" 2>/dev/null || true
 
 python3 -I demo-server.py "$port" &
 server=$!
@@ -74,6 +76,7 @@ cleanup() {
   kill "$server" 2>/dev/null || true
   defaults delete "$bundle" "$read_state_key" 2>/dev/null || true
   defaults delete "$bundle" "$notifications_key" 2>/dev/null || true
+  defaults delete "$bundle" "$looks_key" 2>/dev/null || true
   demo_token
 }
 trap cleanup EXIT
@@ -111,4 +114,5 @@ trap - EXIT
 kill "$server" 2>/dev/null || true
 defaults delete "$bundle" "$read_state_key" 2>/dev/null || true
 defaults delete "$bundle" "$notifications_key" 2>/dev/null || true
+defaults delete "$bundle" "$looks_key" 2>/dev/null || true
 demo_token

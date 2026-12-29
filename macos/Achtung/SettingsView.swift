@@ -82,10 +82,13 @@ struct SettingsView: View {
             .foregroundStyle(.secondary)
             Divider()
                 .padding(.vertical, 6)
+            ResolvedInLivePicker()
+            Divider()
+                .padding(.vertical, 6)
             UpdateSettings()
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 500)
         // Once per window, not on every return to this tab, so an address being typed
         // survives a look at the other tab; an applied one replaces it.
         .onAppear { if draft.isEmpty { draft = serverAddress } }

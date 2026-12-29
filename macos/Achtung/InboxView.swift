@@ -226,7 +226,8 @@ struct InboxView: View {
                 hasOlder: model.hasOlder(in: .allChannels), lastUpdated: model.lastUpdated,
                 loadOlder: { await model.loadOlder(in: .allChannels) },
                 hidesRead: hidesRead(in: .allChannels), kept: $liveKept,
-                markRead: { model.markRead($0) },
+                markRead: { model.markRead($0) }, looks: model.liveLooks.looks,
+                look: { model.liveLooks.look(at: $0.flatMap(\.occurrences)) },
                 silence: SilenceActions(model), latestRequest: liveLatestRequest)
         } else {
             loading(.allChannels)
